@@ -1,0 +1,24 @@
+# macOS
+.DS_Store
+
+# IDE
+.idea/
+*.iml
+
+# Go
+bin/
+*.test
+coverage.out
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# Env
+.env
+.env.local
