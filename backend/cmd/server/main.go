@@ -19,6 +19,7 @@ import (
 	"github.com/rashad-admin/url-shortner/backend/internal/middleware"
 	"github.com/rashad-admin/url-shortner/backend/internal/repository"
 	"github.com/rashad-admin/url-shortner/backend/internal/service"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -40,15 +41,24 @@ func main() {
 		logger.Fatal("failed to initialize dynamodb client", zap.Error(err))
 	}
 
+	redisClient := newRedisClient(cfg)
+	defer redisClient.Close()
+	cacheRepo := repository.NewRedisCacheRepository(redisClient, logger)
+
+	if err := cacheRepo.WarmAPIKeys(ctx, cfg.Auth.APIKeys); err != nil {
+		logger.Warn("failed to warm API key cache", zap.Error(err))
+	}
+
 	urlRepo := repository.NewDynamoURLRepository(ddbClient, cfg.DynamoDB.URLsTable, cfg.DynamoDB.UserIndexName, logger)
-	urlService := service.NewURLService(urlRepo, cfg.App.BaseURL, logger)
+	urlService := service.NewURLService(urlRepo, cfg.App.BaseURL, logger, cacheRepo)
 	urlHandler := handler.NewURLHandler(urlService, logger)
 
-	apiKeyAuth := middleware.NewAPIKeyAuth(cfg.Auth.APIKeys)
+	apiKeyAuth := middleware.NewAPIKeyAuth(cfg.Auth.APIKeys, cacheRepo, logger)
 
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
+	r.Use(middleware.NewRateLimitMiddleware(cacheRepo, cfg.RateLimit.Requests, cfg.RateLimit.Window, logger))
 
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
@@ -118,4 +128,12 @@ func newDynamoClient(ctx context.Context, cfg *config.Config) (*dynamodb.Client,
 	}
 
 	return dynamodb.NewFromConfig(awsCfg), nil
+}
+
+func newRedisClient(cfg *config.Config) *redis.Client {
+	return redis.NewClient(&redis.Options{
+		Addr:     cfg.Redis.Addr,
+		Password: cfg.Redis.Password,
+		DB:       cfg.Redis.DB,
+	})
 }

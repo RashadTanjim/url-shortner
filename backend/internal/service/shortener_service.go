@@ -13,18 +13,26 @@ import (
 	"go.uber.org/zap"
 )
 
+// URLCache provides cache operations used by URLService.
+type URLCache interface {
+	GetCachedURL(ctx context.Context, shortCode string) (*models.URL, error)
+	SetCachedURL(ctx context.Context, item *models.URL, ttl time.Duration) error
+}
+
 // URLService handles URL creation and resolution.
 type URLService struct {
 	urlRepo  repository.URLRepository
+	cache    URLCache
 	baseURL  string
 	logger   *zap.Logger
 	now      func() time.Time
 	codeSize int
 }
 
-func NewURLService(urlRepo repository.URLRepository, baseURL string, logger *zap.Logger) *URLService {
+func NewURLService(urlRepo repository.URLRepository, baseURL string, logger *zap.Logger, cache URLCache) *URLService {
 	return &URLService{
 		urlRepo:  urlRepo,
+		cache:    cache,
 		baseURL:  strings.TrimRight(baseURL, "/"),
 		logger:   logger,
 		now:      time.Now,
@@ -80,6 +88,7 @@ func (s *URLService) CreateShortURL(ctx context.Context, req models.ShortenURLRe
 		return nil, err
 	}
 
+	s.writeCache(ctx, item)
 	return item, nil
 }
 
@@ -105,18 +114,25 @@ func (s *URLService) BulkCreate(ctx context.Context, req models.BulkShortenReque
 }
 
 func (s *URLService) ResolveShortURL(ctx context.Context, shortCode string) (*models.URL, error) {
+	if s.cache != nil {
+		cached, err := s.cache.GetCachedURL(ctx, shortCode)
+		if err == nil {
+			if err := s.validateURL(cached); err == nil {
+				return cached, nil
+			}
+		}
+	}
+
 	item, err := s.urlRepo.GetURL(ctx, shortCode)
 	if err != nil {
 		return nil, err
 	}
 
-	if !item.IsActive {
-		return nil, ErrURLInactive
-	}
-	if item.ExpiresAt != nil && s.now().UTC().Unix() > *item.ExpiresAt {
-		return nil, ErrURLExpired
+	if err := s.validateURL(item); err != nil {
+		return nil, err
 	}
 
+	s.writeCache(ctx, item)
 	return item, nil
 }
 
@@ -157,4 +173,34 @@ func (s *URLService) nextAvailableCode(ctx context.Context) (string, error) {
 		return code, nil
 	}
 	return "", fmt.Errorf("exhausted short code attempts")
+}
+
+func (s *URLService) validateURL(item *models.URL) error {
+	if !item.IsActive {
+		return ErrURLInactive
+	}
+	if item.ExpiresAt != nil && s.now().UTC().Unix() > *item.ExpiresAt {
+		return ErrURLExpired
+	}
+	return nil
+}
+
+func (s *URLService) writeCache(ctx context.Context, item *models.URL) {
+	if s.cache == nil {
+		return
+	}
+
+	ttl := time.Hour
+	if item.ExpiresAt != nil {
+		remaining := time.Until(time.Unix(*item.ExpiresAt, 0))
+		if remaining <= 0 {
+			return
+		}
+		if remaining < ttl {
+			ttl = remaining
+		}
+	}
+	if err := s.cache.SetCachedURL(ctx, item, ttl); err != nil {
+		s.logger.Warn("failed to write url cache", zap.Error(err), zap.String("shortCode", item.ShortCode))
+	}
 }
