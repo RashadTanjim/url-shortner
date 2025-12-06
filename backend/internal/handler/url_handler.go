@@ -17,12 +17,13 @@ import (
 
 // URLHandler provides HTTP handlers for URL operations.
 type URLHandler struct {
-	service *service.URLService
-	logger  *zap.Logger
+	service   *service.URLService
+	analytics *service.AnalyticsService
+	logger    *zap.Logger
 }
 
-func NewURLHandler(service *service.URLService, logger *zap.Logger) *URLHandler {
-	return &URLHandler{service: service, logger: logger}
+func NewURLHandler(service *service.URLService, analytics *service.AnalyticsService, logger *zap.Logger) *URLHandler {
+	return &URLHandler{service: service, analytics: analytics, logger: logger}
 }
 
 func (h *URLHandler) Shorten(c *gin.Context) {
@@ -82,6 +83,20 @@ func (h *URLHandler) Redirect(c *gin.Context) {
 		return
 	}
 
+	if h.analytics != nil {
+		clickCtx, clickCancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		defer clickCancel()
+		if err := h.analytics.TrackClick(
+			clickCtx,
+			item.ShortCode,
+			c.ClientIP(),
+			c.Request.UserAgent(),
+			c.Request.Referer(),
+		); err != nil {
+			h.logger.Warn("failed to track click event", zap.Error(err), zap.String("shortCode", item.ShortCode))
+		}
+	}
+
 	c.Redirect(item.RedirectType, item.OriginalURL)
 }
 
@@ -122,6 +137,38 @@ func (h *URLHandler) ListByUser(c *gin.Context) {
 	})
 }
 
+func (h *URLHandler) Analytics(c *gin.Context) {
+	if h.analytics == nil {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "analytics service disabled"})
+		return
+	}
+
+	shortCode := c.Param("shortCode")
+	granularity := c.DefaultQuery("granularity", "hour")
+
+	from, err := parseUnixQuery(c.Query("from"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid from query"})
+		return
+	}
+	to, err := parseUnixQuery(c.Query("to"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid to query"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	result, err := h.analytics.GetAnalytics(ctx, shortCode, from, to, granularity)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, result)
+}
+
 func (h *URLHandler) handleError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, repository.ErrConflict):
@@ -136,4 +183,15 @@ func (h *URLHandler) handleError(c *gin.Context, err error) {
 		h.logger.Error("handler error", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 	}
+}
+
+func parseUnixQuery(raw string) (time.Time, error) {
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(value, 0).UTC(), nil
 }

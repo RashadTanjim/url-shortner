@@ -56,7 +56,10 @@ type AuthConfig struct {
 }
 
 type AnalyticsConfig struct {
-	GeoIPAPIBaseURL string
+	GeoIPAPIBaseURL      string
+	GeoIPTimeout         time.Duration
+	CounterFlushInterval time.Duration
+	ClickEventTTLDays    int
 }
 
 // Load reads all config from environment using Viper.
@@ -83,6 +86,9 @@ func Load() (*Config, error) {
 	v.SetDefault("rate_limit.window", "1m")
 	v.SetDefault("auth.api_keys", "")
 	v.SetDefault("analytics.geoip_api_base_url", "http://ip-api.com")
+	v.SetDefault("analytics.geoip_timeout", "3s")
+	v.SetDefault("analytics.counter_flush_interval", "30s")
+	v.SetDefault("analytics.click_event_ttl_days", 90)
 
 	readTimeout, err := time.ParseDuration(v.GetString("server.read_timeout"))
 	if err != nil {
@@ -102,6 +108,16 @@ func Load() (*Config, error) {
 	window, err := time.ParseDuration(v.GetString("rate_limit.window"))
 	if err != nil {
 		return nil, fmt.Errorf("parse rate_limit.window: %w", err)
+	}
+
+	geoIPTimeout, err := time.ParseDuration(v.GetString("analytics.geoip_timeout"))
+	if err != nil {
+		return nil, fmt.Errorf("parse analytics.geoip_timeout: %w", err)
+	}
+
+	flushInterval, err := time.ParseDuration(v.GetString("analytics.counter_flush_interval"))
+	if err != nil {
+		return nil, fmt.Errorf("parse analytics.counter_flush_interval: %w", err)
 	}
 
 	cfg := &Config{
@@ -135,7 +151,10 @@ func Load() (*Config, error) {
 			APIKeys: parseAPIKeys(v.GetString("auth.api_keys")),
 		},
 		Analytics: AnalyticsConfig{
-			GeoIPAPIBaseURL: strings.TrimRight(v.GetString("analytics.geoip_api_base_url"), "/"),
+			GeoIPAPIBaseURL:      strings.TrimRight(v.GetString("analytics.geoip_api_base_url"), "/"),
+			GeoIPTimeout:         geoIPTimeout,
+			CounterFlushInterval: flushInterval,
+			ClickEventTTLDays:    v.GetInt("analytics.click_event_ttl_days"),
 		},
 	}
 

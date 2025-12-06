@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,6 +18,7 @@ const (
 	urlCachePrefix      = "url:"
 	rateLimitPrefix     = "ratelimit:"
 	apiKeyHashKey       = "auth:api_keys"
+	clickBufferPrefix   = "clickbuf:"
 	defaultURLCacheTTL  = time.Hour
 	defaultAPIKeyTTL    = 24 * time.Hour
 	maxRateKeyKeepalive = 2
@@ -80,7 +82,7 @@ func (r *RedisCacheRepository) CheckRateLimit(ctx context.Context, ip string, li
 	now := time.Now().UTC().UnixMilli()
 	windowStart := now - window.Milliseconds()
 	key := rateLimitPrefix + ip
-	member := uuid.NewString()
+	member := fmt.Sprintf("%d:%s", now, uuid.NewString())
 
 	pipe := r.client.TxPipeline()
 	pipe.ZRemRangeByScore(ctx, key, "-inf", strconv.FormatInt(windowStart, 10))
@@ -140,5 +142,64 @@ func (r *RedisCacheRepository) CacheAPIKey(ctx context.Context, apiKey, userID s
 	if err := r.client.Expire(ctx, apiKeyHashKey, r.apiKeyTTL).Err(); err != nil {
 		return fmt.Errorf("expire api key cache: %w", err)
 	}
+	return nil
+}
+
+func (r *RedisCacheRepository) IncrementClickBuffer(ctx context.Context, shortCode string) error {
+	if err := r.client.Incr(ctx, clickBufferPrefix+shortCode).Err(); err != nil {
+		return fmt.Errorf("increment click buffer: %w", err)
+	}
+	return nil
+}
+
+func (r *RedisCacheRepository) FlushClickBuffers(ctx context.Context, handler func(shortCode string, delta int64) error) error {
+	var cursor uint64
+	pattern := clickBufferPrefix + "*"
+
+	for {
+		keys, nextCursor, err := r.client.Scan(ctx, cursor, pattern, 100).Result()
+		if err != nil {
+			return fmt.Errorf("scan click buffers: %w", err)
+		}
+
+		for _, key := range keys {
+			deltaRaw, err := r.client.GetDel(ctx, key).Result()
+			if err != nil {
+				if err == redis.Nil {
+					continue
+				}
+				return fmt.Errorf("read buffered counter for %s: %w", key, err)
+			}
+
+			delta, err := strconv.ParseInt(deltaRaw, 10, 64)
+			if err != nil {
+				r.logger.Warn("invalid buffered counter value", zap.String("key", key), zap.String("value", deltaRaw))
+				continue
+			}
+			if delta <= 0 {
+				continue
+			}
+
+			shortCode := strings.TrimPrefix(key, clickBufferPrefix)
+			if err := handler(shortCode, delta); err != nil {
+				// Best effort rollback to avoid losing counts.
+				if rollbackErr := r.client.IncrBy(ctx, key, delta).Err(); rollbackErr != nil {
+					r.logger.Error(
+						"failed to rollback click buffer after handler error",
+						zap.Error(rollbackErr),
+						zap.String("shortCode", shortCode),
+						zap.Int64("delta", delta),
+					)
+				}
+				return fmt.Errorf("flush buffered counter for %s: %w", shortCode, err)
+			}
+		}
+
+		cursor = nextCursor
+		if cursor == 0 {
+			break
+		}
+	}
+
 	return nil
 }

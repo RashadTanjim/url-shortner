@@ -50,10 +50,18 @@ func main() {
 	}
 
 	urlRepo := repository.NewDynamoURLRepository(ddbClient, cfg.DynamoDB.URLsTable, cfg.DynamoDB.UserIndexName, logger)
+	clickRepo := repository.NewDynamoClickEventRepository(ddbClient, cfg.DynamoDB.ClickEventsTable, cfg.DynamoDB.DateIndexName, logger)
+
 	urlService := service.NewURLService(urlRepo, cfg.App.BaseURL, logger, cacheRepo)
-	urlHandler := handler.NewURLHandler(urlService, logger)
+	geoIPService := service.NewGeoIPService(cfg.Analytics.GeoIPAPIBaseURL, cfg.Analytics.GeoIPTimeout, logger)
+	analyticsService := service.NewAnalyticsService(clickRepo, urlRepo, cacheRepo, geoIPService, cfg.Analytics.ClickEventTTLDays, logger)
+	urlHandler := handler.NewURLHandler(urlService, analyticsService, logger)
 
 	apiKeyAuth := middleware.NewAPIKeyAuth(cfg.Auth.APIKeys, cacheRepo, logger)
+
+	flushCtx, flushCancel := context.WithCancel(context.Background())
+	defer flushCancel()
+	go startClickFlusher(flushCtx, analyticsService, cfg.Analytics.CounterFlushInterval, logger)
 
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -72,6 +80,7 @@ func main() {
 		v1.POST("/urls", urlHandler.Shorten)
 		v1.POST("/urls/bulk", urlHandler.BulkShorten)
 		v1.GET("/urls", urlHandler.ListByUser)
+		v1.GET("/urls/:shortCode/analytics", urlHandler.Analytics)
 	}
 
 	srv := &http.Server{
@@ -92,6 +101,13 @@ func main() {
 	signal.Notify(shutdownSignals, syscall.SIGINT, syscall.SIGTERM)
 	<-shutdownSignals
 
+	flushCancel()
+	finalFlushCtx, finalFlushCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := analyticsService.FlushBufferedCounters(finalFlushCtx); err != nil {
+		logger.Warn("failed final click counter flush", zap.Error(err))
+	}
+	finalFlushCancel()
+
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer cancel()
 
@@ -101,6 +117,27 @@ func main() {
 	}
 
 	logger.Info("server stopped", zap.Time("time", time.Now().UTC()))
+}
+
+func startClickFlusher(ctx context.Context, analytics *service.AnalyticsService, interval time.Duration, logger *zap.Logger) {
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			flushCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			if err := analytics.FlushBufferedCounters(flushCtx); err != nil {
+				logger.Warn("click counter flush failed", zap.Error(err))
+			}
+			cancel()
+		}
+	}
 }
 
 func newDynamoClient(ctx context.Context, cfg *config.Config) (*dynamodb.Client, error) {
