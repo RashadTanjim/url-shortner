@@ -25,6 +25,7 @@ type ShortenURLResponse struct {
 	ShortURL    string `json:"shortUrl"`
 	OriginalURL string `json:"originalUrl"`
 	CreatedAt   int64  `json:"createdAt"`
+	ClickCount  int64  `json:"clickCount"`
 	ExpiresAt   *int64 `json:"expiresAt,omitempty"`
 }
 

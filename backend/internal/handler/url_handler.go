@@ -48,6 +48,7 @@ func (h *URLHandler) Shorten(c *gin.Context) {
 		ShortURL:    h.service.ShortURL(item.ShortCode),
 		OriginalURL: item.OriginalURL,
 		CreatedAt:   item.CreatedAt,
+		ClickCount:  item.ClickCount,
 		ExpiresAt:   item.ExpiresAt,
 	})
 }
@@ -127,6 +128,7 @@ func (h *URLHandler) ListByUser(c *gin.Context) {
 			ShortURL:    h.service.ShortURL(item.ShortCode),
 			OriginalURL: item.OriginalURL,
 			CreatedAt:   item.CreatedAt,
+			ClickCount:  item.ClickCount,
 			ExpiresAt:   item.ExpiresAt,
 		})
 	}

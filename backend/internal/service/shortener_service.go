@@ -106,6 +106,7 @@ func (s *URLService) BulkCreate(ctx context.Context, req models.BulkShortenReque
 				ShortURL:    s.ShortURL(created.ShortCode),
 				OriginalURL: created.OriginalURL,
 				CreatedAt:   created.CreatedAt,
+				ClickCount:  created.ClickCount,
 				ExpiresAt:   created.ExpiresAt,
 			},
 		})
