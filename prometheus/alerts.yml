@@ -1,0 +1,11 @@
+groups:
+  - name: url-shortener-alerts
+    rules:
+      - alert: APIDown
+        expr: up{job="url-shortener-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: URL shortener API is down
+          description: Prometheus is unable to scrape the API metrics endpoint.
