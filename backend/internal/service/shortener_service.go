@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	appmetrics "github.com/rashad-admin/url-shortner/backend/internal/metrics"
 	"github.com/rashad-admin/url-shortner/backend/internal/models"
 	"github.com/rashad-admin/url-shortner/backend/internal/repository"
 	"github.com/rashad-admin/url-shortner/backend/pkg/shortcode"
@@ -23,16 +24,18 @@ type URLCache interface {
 type URLService struct {
 	urlRepo  repository.URLRepository
 	cache    URLCache
+	metrics  *appmetrics.Metrics
 	baseURL  string
 	logger   *zap.Logger
 	now      func() time.Time
 	codeSize int
 }
 
-func NewURLService(urlRepo repository.URLRepository, baseURL string, logger *zap.Logger, cache URLCache) *URLService {
+func NewURLService(urlRepo repository.URLRepository, baseURL string, logger *zap.Logger, cache URLCache, metrics *appmetrics.Metrics) *URLService {
 	return &URLService{
 		urlRepo:  urlRepo,
 		cache:    cache,
+		metrics:  metrics,
 		baseURL:  strings.TrimRight(baseURL, "/"),
 		logger:   logger,
 		now:      time.Now,
@@ -89,6 +92,9 @@ func (s *URLService) CreateShortURL(ctx context.Context, req models.ShortenURLRe
 	}
 
 	s.writeCache(ctx, item)
+	if s.metrics != nil {
+		s.metrics.RecordURLCreated()
+	}
 	return item, nil
 }
 
@@ -118,9 +124,14 @@ func (s *URLService) ResolveShortURL(ctx context.Context, shortCode string) (*mo
 	if s.cache != nil {
 		cached, err := s.cache.GetCachedURL(ctx, shortCode)
 		if err == nil {
+			if s.metrics != nil {
+				s.metrics.RecordCacheHit()
+			}
 			if err := s.validateURL(cached); err == nil {
 				return cached, nil
 			}
+		} else if s.metrics != nil {
+			s.metrics.RecordCacheMiss()
 		}
 	}
 

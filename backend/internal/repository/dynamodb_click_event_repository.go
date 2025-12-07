@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	appmetrics "github.com/rashad-admin/url-shortner/backend/internal/metrics"
 	"github.com/rashad-admin/url-shortner/backend/internal/models"
 	"go.uber.org/zap"
 )
@@ -17,19 +18,24 @@ type DynamoClickEventRepository struct {
 	client        *dynamodb.Client
 	tableName     string
 	dateIndexName string
+	metrics       *appmetrics.Metrics
 	logger        *zap.Logger
 }
 
-func NewDynamoClickEventRepository(client *dynamodb.Client, tableName, dateIndexName string, logger *zap.Logger) *DynamoClickEventRepository {
+func NewDynamoClickEventRepository(client *dynamodb.Client, tableName, dateIndexName string, logger *zap.Logger, metrics *appmetrics.Metrics) *DynamoClickEventRepository {
 	return &DynamoClickEventRepository{
 		client:        client,
 		tableName:     tableName,
 		dateIndexName: dateIndexName,
+		metrics:       metrics,
 		logger:        logger,
 	}
 }
 
 func (r *DynamoClickEventRepository) CreateClickEvent(ctx context.Context, event *models.ClickEvent) error {
+	start := time.Now()
+	defer r.observeDuration("create_click_event", start)
+
 	av, err := attributevalue.MarshalMap(event)
 	if err != nil {
 		return fmt.Errorf("marshal click event: %w", err)
@@ -46,6 +52,9 @@ func (r *DynamoClickEventRepository) CreateClickEvent(ctx context.Context, event
 }
 
 func (r *DynamoClickEventRepository) ListClickEvents(ctx context.Context, shortCode string, fromMillis, toMillis int64, limit int32) ([]models.ClickEvent, error) {
+	start := time.Now()
+	defer r.observeDuration("list_click_events", start)
+
 	if fromMillis <= 0 {
 		fromMillis = 0
 	}
@@ -82,4 +91,11 @@ func (r *DynamoClickEventRepository) ListClickEvents(ctx context.Context, shortC
 	}
 
 	return events, nil
+}
+
+func (r *DynamoClickEventRepository) observeDuration(operation string, start time.Time) {
+	if r.metrics == nil {
+		return
+	}
+	r.metrics.ObserveDynamoDB(operation, time.Since(start))
 }

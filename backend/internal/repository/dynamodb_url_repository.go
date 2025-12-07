@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	appmetrics "github.com/rashad-admin/url-shortner/backend/internal/metrics"
 	"github.com/rashad-admin/url-shortner/backend/internal/models"
 	"go.uber.org/zap"
 )
@@ -17,19 +19,24 @@ type DynamoURLRepository struct {
 	client        *dynamodb.Client
 	tableName     string
 	userIndexName string
+	metrics       *appmetrics.Metrics
 	logger        *zap.Logger
 }
 
-func NewDynamoURLRepository(client *dynamodb.Client, tableName, userIndexName string, logger *zap.Logger) *DynamoURLRepository {
+func NewDynamoURLRepository(client *dynamodb.Client, tableName, userIndexName string, logger *zap.Logger, metrics *appmetrics.Metrics) *DynamoURLRepository {
 	return &DynamoURLRepository{
 		client:        client,
 		tableName:     tableName,
 		userIndexName: userIndexName,
+		metrics:       metrics,
 		logger:        logger,
 	}
 }
 
 func (r *DynamoURLRepository) CreateURL(ctx context.Context, item *models.URL) error {
+	start := time.Now()
+	defer r.observeDuration("create_url", start)
+
 	av, err := attributevalue.MarshalMap(item)
 	if err != nil {
 		return fmt.Errorf("marshal url item: %w", err)
@@ -52,6 +59,9 @@ func (r *DynamoURLRepository) CreateURL(ctx context.Context, item *models.URL) e
 }
 
 func (r *DynamoURLRepository) GetURL(ctx context.Context, shortCode string) (*models.URL, error) {
+	start := time.Now()
+	defer r.observeDuration("get_url", start)
+
 	result, err := r.client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: &r.tableName,
 		Key: map[string]types.AttributeValue{
@@ -75,6 +85,9 @@ func (r *DynamoURLRepository) GetURL(ctx context.Context, shortCode string) (*mo
 }
 
 func (r *DynamoURLRepository) ListURLsByUser(ctx context.Context, userID string, limit int32, lastKey string) ([]models.URL, string, error) {
+	start := time.Now()
+	defer r.observeDuration("list_urls_by_user", start)
+
 	queryInput := &dynamodb.QueryInput{
 		TableName:              &r.tableName,
 		IndexName:              &r.userIndexName,
@@ -115,6 +128,9 @@ func (r *DynamoURLRepository) ListURLsByUser(ctx context.Context, userID string,
 }
 
 func (r *DynamoURLRepository) IncrementClickCount(ctx context.Context, shortCode string, delta int64) error {
+	start := time.Now()
+	defer r.observeDuration("increment_click_count", start)
+
 	_, err := r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: &r.tableName,
 		Key: map[string]types.AttributeValue{
@@ -131,6 +147,13 @@ func (r *DynamoURLRepository) IncrementClickCount(ctx context.Context, shortCode
 	}
 
 	return nil
+}
+
+func (r *DynamoURLRepository) observeDuration(operation string, start time.Time) {
+	if r.metrics == nil {
+		return
+	}
+	r.metrics.ObserveDynamoDB(operation, time.Since(start))
 }
 
 func stringPtr(v string) *string {

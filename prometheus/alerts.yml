@@ -8,4 +8,31 @@ groups:
           severity: critical
         annotations:
           summary: URL shortener API is down
-          description: Prometheus is unable to scrape the API metrics endpoint.
+          description: Prometheus cannot scrape the API metrics endpoint.
+
+      - alert: HighRedirectLatencyP95
+        expr: histogram_quantile(0.95, sum(rate(redirect_latency_histogram_bucket[5m])) by (le)) > 0.35
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Redirect latency p95 is elevated
+          description: Redirect p95 has stayed above 350ms for 10 minutes.
+
+      - alert: LowCacheHitRatio
+        expr: avg_over_time(cache_hit_ratio[10m]) < 0.40
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Cache hit ratio dropped
+          description: Cache hit ratio has been below 40% for 10 minutes.
+
+      - alert: DynamoDBOperationLatencyHigh
+        expr: histogram_quantile(0.95, sum(rate(dynamodb_operation_duration_bucket[5m])) by (le, operation)) > 0.25
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: DynamoDB p95 operation latency is high
+          description: One or more DynamoDB operations have p95 > 250ms for 10 minutes.

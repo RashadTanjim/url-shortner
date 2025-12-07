@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	appmetrics "github.com/rashad-admin/url-shortner/backend/internal/metrics"
 	"github.com/rashad-admin/url-shortner/backend/internal/middleware"
 	"github.com/rashad-admin/url-shortner/backend/internal/models"
 	"github.com/rashad-admin/url-shortner/backend/internal/repository"
@@ -19,11 +20,12 @@ import (
 type URLHandler struct {
 	service   *service.URLService
 	analytics *service.AnalyticsService
+	metrics   *appmetrics.Metrics
 	logger    *zap.Logger
 }
 
-func NewURLHandler(service *service.URLService, analytics *service.AnalyticsService, logger *zap.Logger) *URLHandler {
-	return &URLHandler{service: service, analytics: analytics, logger: logger}
+func NewURLHandler(service *service.URLService, analytics *service.AnalyticsService, logger *zap.Logger, metrics *appmetrics.Metrics) *URLHandler {
+	return &URLHandler{service: service, analytics: analytics, logger: logger, metrics: metrics}
 }
 
 func (h *URLHandler) Shorten(c *gin.Context) {
@@ -74,6 +76,7 @@ func (h *URLHandler) BulkShorten(c *gin.Context) {
 }
 
 func (h *URLHandler) Redirect(c *gin.Context) {
+	start := time.Now()
 	code := c.Param("shortCode")
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
@@ -96,6 +99,10 @@ func (h *URLHandler) Redirect(c *gin.Context) {
 		); err != nil {
 			h.logger.Warn("failed to track click event", zap.Error(err), zap.String("shortCode", item.ShortCode))
 		}
+	}
+
+	if h.metrics != nil {
+		h.metrics.RecordRedirect(item.ShortCode, time.Since(start))
 	}
 
 	c.Redirect(item.RedirectType, item.OriginalURL)

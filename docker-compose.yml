@@ -46,6 +46,17 @@ services:
     networks:
       - app-net
 
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.77.0
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    ports:
+      - '9121:9121'
+    depends_on:
+      - redis
+    networks:
+      - app-net
+
   dynamodb-local:
     image: amazon/dynamodb-local:latest
     command: '-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data'

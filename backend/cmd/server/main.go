@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/rashad-admin/url-shortner/backend/internal/config"
 	"github.com/rashad-admin/url-shortner/backend/internal/handler"
+	appmetrics "github.com/rashad-admin/url-shortner/backend/internal/metrics"
 	"github.com/rashad-admin/url-shortner/backend/internal/middleware"
 	"github.com/rashad-admin/url-shortner/backend/internal/repository"
 	"github.com/rashad-admin/url-shortner/backend/internal/service"
@@ -35,6 +36,8 @@ func main() {
 	}
 	defer logger.Sync()
 
+	metrics := appmetrics.New()
+
 	ctx := context.Background()
 	ddbClient, err := newDynamoClient(ctx, cfg)
 	if err != nil {
@@ -49,13 +52,13 @@ func main() {
 		logger.Warn("failed to warm API key cache", zap.Error(err))
 	}
 
-	urlRepo := repository.NewDynamoURLRepository(ddbClient, cfg.DynamoDB.URLsTable, cfg.DynamoDB.UserIndexName, logger)
-	clickRepo := repository.NewDynamoClickEventRepository(ddbClient, cfg.DynamoDB.ClickEventsTable, cfg.DynamoDB.DateIndexName, logger)
+	urlRepo := repository.NewDynamoURLRepository(ddbClient, cfg.DynamoDB.URLsTable, cfg.DynamoDB.UserIndexName, logger, metrics)
+	clickRepo := repository.NewDynamoClickEventRepository(ddbClient, cfg.DynamoDB.ClickEventsTable, cfg.DynamoDB.DateIndexName, logger, metrics)
 
-	urlService := service.NewURLService(urlRepo, cfg.App.BaseURL, logger, cacheRepo)
+	urlService := service.NewURLService(urlRepo, cfg.App.BaseURL, logger, cacheRepo, metrics)
 	geoIPService := service.NewGeoIPService(cfg.Analytics.GeoIPAPIBaseURL, cfg.Analytics.GeoIPTimeout, logger)
 	analyticsService := service.NewAnalyticsService(clickRepo, urlRepo, cacheRepo, geoIPService, cfg.Analytics.ClickEventTTLDays, logger)
-	urlHandler := handler.NewURLHandler(urlService, analyticsService, logger)
+	urlHandler := handler.NewURLHandler(urlService, analyticsService, logger, metrics)
 
 	apiKeyAuth := middleware.NewAPIKeyAuth(cfg.Auth.APIKeys, cacheRepo, logger)
 
@@ -71,6 +74,7 @@ func main() {
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
+	r.GET("/metrics", gin.WrapH(metrics.Handler()))
 
 	r.GET("/:shortCode", urlHandler.Redirect)
 
