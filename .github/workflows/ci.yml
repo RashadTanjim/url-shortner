@@ -103,8 +103,8 @@ jobs:
       - name: Run Integration Tests
         working-directory: backend
         run: |
-          if [ -n "$(go list ./tests/... 2>/dev/null)" ]; then
-            go test ./tests/... -v
+          if [ -n "$(go list ./tests/integration/... 2>/dev/null)" ]; then
+            go test -tags=integration ./tests/integration/... -v
           else
             echo "No integration tests found yet."
           fi
