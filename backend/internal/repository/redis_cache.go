@@ -18,6 +18,8 @@ const (
 	urlCachePrefix      = "url:"
 	rateLimitPrefix     = "ratelimit:"
 	apiKeyHashKey       = "auth:api_keys"
+	authPrincipalPrefix = "authv2:"
+	oneTimeAccessPrefix = "onetime:"
 	clickBufferPrefix   = "clickbuf:"
 	defaultURLCacheTTL  = time.Hour
 	defaultAPIKeyTTL    = 24 * time.Hour
@@ -143,6 +145,54 @@ func (r *RedisCacheRepository) CacheAPIKey(ctx context.Context, apiKey, userID s
 		return fmt.Errorf("expire api key cache: %w", err)
 	}
 	return nil
+}
+
+func (r *RedisCacheRepository) GetCachedPrincipal(ctx context.Context, cacheKey string) (*models.Principal, error) {
+	payload, err := r.client.Get(ctx, authPrincipalPrefix+cacheKey).Result()
+	if err != nil {
+		if err == redis.Nil {
+			return nil, ErrCacheMiss
+		}
+		return nil, fmt.Errorf("get auth principal cache: %w", err)
+	}
+
+	var principal models.Principal
+	if err := json.Unmarshal([]byte(payload), &principal); err != nil {
+		return nil, fmt.Errorf("unmarshal auth principal cache: %w", err)
+	}
+	return &principal, nil
+}
+
+func (r *RedisCacheRepository) SetCachedPrincipal(ctx context.Context, cacheKey string, principal *models.Principal, ttl time.Duration) error {
+	if ttl <= 0 {
+		ttl = r.apiKeyTTL
+	}
+	payload, err := json.Marshal(principal)
+	if err != nil {
+		return fmt.Errorf("marshal auth principal cache: %w", err)
+	}
+	if err := r.client.Set(ctx, authPrincipalPrefix+cacheKey, payload, ttl).Err(); err != nil {
+		return fmt.Errorf("set auth principal cache: %w", err)
+	}
+	return nil
+}
+
+func (r *RedisCacheRepository) InvalidatePrincipal(ctx context.Context, cacheKey string) error {
+	if err := r.client.Del(ctx, authPrincipalPrefix+cacheKey).Err(); err != nil {
+		return fmt.Errorf("delete auth principal cache: %w", err)
+	}
+	return nil
+}
+
+func (r *RedisCacheRepository) AcquireOneTimeAccess(ctx context.Context, lookupKey string, ttl time.Duration) (bool, error) {
+	if ttl <= 0 {
+		ttl = 365 * 24 * time.Hour
+	}
+	result, err := r.client.SetNX(ctx, oneTimeAccessPrefix+lookupKey, "1", ttl).Result()
+	if err != nil {
+		return false, fmt.Errorf("setnx one-time access: %w", err)
+	}
+	return result, nil
 }
 
 func (r *RedisCacheRepository) IncrementClickBuffer(ctx context.Context, shortCode string) error {

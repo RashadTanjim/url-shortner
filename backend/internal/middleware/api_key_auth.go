@@ -1,40 +1,31 @@
 package middleware
 
 import (
-	"context"
-	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/rashad-admin/url-shortner/backend/internal/repository"
+	"github.com/rashad-admin/url-shortner/backend/internal/models"
+	"github.com/rashad-admin/url-shortner/backend/internal/service"
 	"go.uber.org/zap"
 )
 
 const (
-	CtxUserID = "auth_user_id"
-	CtxAPIKey = "auth_api_key"
+	CtxUserID      = "auth_user_id"
+	CtxAPIKey      = "auth_api_key"
+	CtxPrincipal   = "auth_principal"
+	CtxOrgID       = "auth_org_id"
+	CtxWorkspaceID = "auth_workspace_id"
+	CtxRole        = "auth_role"
 )
-
-// APIKeyStore abstracts cache operations for API key validation.
-type APIKeyStore interface {
-	GetAPIKeyUser(ctx context.Context, apiKey string) (string, error)
-	WarmAPIKeys(ctx context.Context, apiKeys map[string]string) error
-	CacheAPIKey(ctx context.Context, apiKey, userID string) error
-}
 
 // APIKeyAuth validates enterprise API keys.
 type APIKeyAuth struct {
-	apiKeys map[string]string
-	store   APIKeyStore
-	logger  *zap.Logger
+	authService *service.AuthService
+	logger      *zap.Logger
 }
 
-func NewAPIKeyAuth(apiKeys map[string]string, store APIKeyStore, logger *zap.Logger) *APIKeyAuth {
-	copyMap := make(map[string]string, len(apiKeys))
-	for k, v := range apiKeys {
-		copyMap[k] = v
-	}
-	return &APIKeyAuth{apiKeys: copyMap, store: store, logger: logger}
+func NewAPIKeyAuth(authService *service.AuthService, logger *zap.Logger) *APIKeyAuth {
+	return &APIKeyAuth{authService: authService, logger: logger}
 }
 
 func (m *APIKeyAuth) Handler() gin.HandlerFunc {
@@ -45,33 +36,36 @@ func (m *APIKeyAuth) Handler() gin.HandlerFunc {
 			return
 		}
 
-		if m.store != nil {
-			if userID, err := m.store.GetAPIKeyUser(c.Request.Context(), apiKey); err == nil {
-				m.attach(c, apiKey, userID)
-				return
-			} else if !errors.Is(err, repository.ErrCacheMiss) {
-				m.logger.Warn("api key cache lookup failed", zap.Error(err))
+		principal, err := m.authService.Authenticate(c.Request.Context(), apiKey)
+		if err != nil {
+			switch err {
+			case service.ErrAPIKeyExpired, service.ErrAPIKeyInactive, service.ErrInvalidAPIKey:
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+			default:
+				m.logger.Warn("api key auth failed", zap.Error(err))
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid API key"})
 			}
-		}
-
-		userID, ok := m.apiKeys[apiKey]
-		if !ok {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid API key"})
 			return
 		}
 
-		if m.store != nil {
-			if err := m.store.CacheAPIKey(c.Request.Context(), apiKey, userID); err != nil {
-				m.logger.Warn("failed to write api key cache", zap.Error(err))
-			}
-		}
-
-		m.attach(c, apiKey, userID)
+		c.Set(CtxAPIKey, apiKey)
+		c.Set(CtxUserID, principal.UserID)
+		c.Set(CtxOrgID, principal.OrgID)
+		c.Set(CtxWorkspaceID, principal.WorkspaceID)
+		c.Set(CtxRole, principal.Role.String())
+		c.Set(CtxPrincipal, principal)
+		c.Next()
 	}
 }
 
-func (m *APIKeyAuth) attach(c *gin.Context, apiKey, userID string) {
-	c.Set(CtxAPIKey, apiKey)
-	c.Set(CtxUserID, userID)
-	c.Next()
+func GetPrincipal(c *gin.Context) *models.Principal {
+	value, exists := c.Get(CtxPrincipal)
+	if !exists {
+		return nil
+	}
+	principal, ok := value.(*models.Principal)
+	if !ok {
+		return nil
+	}
+	return principal
 }
