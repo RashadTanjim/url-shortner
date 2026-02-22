@@ -15,9 +15,22 @@ resource "aws_dynamodb_table" "urls" {
     type = "S"
   }
 
+  attribute {
+    name = "lookupKey"
+    type = "S"
+  }
+
   global_secondary_index {
     name            = var.user_index_name
     hash_key        = "userId"
+    projection_type = "ALL"
+    read_capacity   = var.read_capacity
+    write_capacity  = var.write_capacity
+  }
+
+  global_secondary_index {
+    name            = var.lookup_index_name
+    hash_key        = "lookupKey"
     projection_type = "ALL"
     read_capacity   = var.read_capacity
     write_capacity  = var.write_capacity
@@ -78,6 +91,153 @@ resource "aws_dynamodb_table" "click_events" {
   })
 }
 
+resource "aws_dynamodb_table" "api_keys" {
+  name         = var.api_keys_table_name
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "apiKeyId"
+
+  attribute {
+    name = "apiKeyId"
+    type = "S"
+  }
+
+  attribute {
+    name = "workspaceId"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = var.api_key_workspace_index_name
+    hash_key        = "workspaceId"
+    projection_type = "ALL"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  tags = merge(var.tags, {
+    Name = var.api_keys_table_name
+  })
+}
+
+resource "aws_dynamodb_table" "custom_domains" {
+  name         = var.custom_domains_table_name
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "domainName"
+
+  attribute {
+    name = "domainName"
+    type = "S"
+  }
+
+  attribute {
+    name = "workspaceId"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = var.domain_workspace_index_name
+    hash_key        = "workspaceId"
+    projection_type = "ALL"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  tags = merge(var.tags, {
+    Name = var.custom_domains_table_name
+  })
+}
+
+resource "aws_dynamodb_table" "blocked_domains" {
+  name         = var.blocked_domains_table_name
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "domainName"
+
+  attribute {
+    name = "domainName"
+    type = "S"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  tags = merge(var.tags, {
+    Name = var.blocked_domains_table_name
+  })
+}
+
+resource "aws_dynamodb_table" "analytics_exports" {
+  name         = var.analytics_exports_table_name
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "exportId"
+
+  attribute {
+    name = "exportId"
+    type = "S"
+  }
+
+  attribute {
+    name = "workspaceId"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = var.export_workspace_index_name
+    hash_key        = "workspaceId"
+    projection_type = "ALL"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  tags = merge(var.tags, {
+    Name = var.analytics_exports_table_name
+  })
+}
+
+resource "aws_dynamodb_table" "workspaces" {
+  name         = var.workspaces_table_name
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "workspaceId"
+
+  attribute {
+    name = "workspaceId"
+    type = "S"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  tags = merge(var.tags, {
+    Name = var.workspaces_table_name
+  })
+}
+
+resource "aws_dynamodb_table" "workspace_members" {
+  name         = var.workspace_members_table_name
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "workspaceUserKey"
+
+  attribute {
+    name = "workspaceUserKey"
+    type = "S"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  tags = merge(var.tags, {
+    Name = var.workspace_members_table_name
+  })
+}
+
 resource "aws_appautoscaling_target" "urls_read" {
   max_capacity       = var.max_capacity
   min_capacity       = var.min_capacity
@@ -97,7 +257,7 @@ resource "aws_appautoscaling_policy" "urls_read" {
     predefined_metric_specification {
       predefined_metric_type = "DynamoDBReadCapacityUtilization"
     }
-    target_value = 70
+    target_value = var.target_utilization_percent
   }
 }
 
@@ -120,7 +280,7 @@ resource "aws_appautoscaling_policy" "urls_write" {
     predefined_metric_specification {
       predefined_metric_type = "DynamoDBWriteCapacityUtilization"
     }
-    target_value = 70
+    target_value = var.target_utilization_percent
   }
 }
 
@@ -143,7 +303,7 @@ resource "aws_appautoscaling_policy" "click_read" {
     predefined_metric_specification {
       predefined_metric_type = "DynamoDBReadCapacityUtilization"
     }
-    target_value = 70
+    target_value = var.target_utilization_percent
   }
 }
 
@@ -166,6 +326,6 @@ resource "aws_appautoscaling_policy" "click_write" {
     predefined_metric_specification {
       predefined_metric_type = "DynamoDBWriteCapacityUtilization"
     }
-    target_value = 70
+    target_value = var.target_utilization_percent
   }
 }

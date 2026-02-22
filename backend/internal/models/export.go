@@ -8,6 +8,10 @@ type AnalyticsExportJob struct {
 	ShortCode     string  `json:"shortCode" dynamodbav:"shortCode"`
 	Format        string  `json:"format" dynamodbav:"format"`
 	Status        string  `json:"status" dynamodbav:"status"`
+	IsScheduled   bool    `json:"isScheduled" dynamodbav:"isScheduled"`
+	ScheduleEvery *int64  `json:"scheduleEvery,omitempty" dynamodbav:"scheduleEvery,omitempty"`
+	NextRunAt     *int64  `json:"nextRunAt,omitempty" dynamodbav:"nextRunAt,omitempty"`
+	LastRunAt     *int64  `json:"lastRunAt,omitempty" dynamodbav:"lastRunAt,omitempty"`
 	RequestedAt   int64   `json:"requestedAt" dynamodbav:"requestedAt"`
 	RequestedBy   string  `json:"requestedBy" dynamodbav:"requestedBy"`
 	FromUnix      int64   `json:"fromUnix" dynamodbav:"fromUnix"`
@@ -20,9 +24,10 @@ type AnalyticsExportJob struct {
 }
 
 type CreateAnalyticsExportRequest struct {
-	ShortCode  string  `json:"shortCode" binding:"required"`
-	From       int64   `json:"from" binding:"required"`
-	To         int64   `json:"to" binding:"required"`
-	Format     string  `json:"format" binding:"required,oneof=csv"`
-	WebhookURL *string `json:"webhookUrl,omitempty"`
+	ShortCode     string  `json:"shortCode" binding:"required"`
+	From          int64   `json:"from" binding:"required"`
+	To            int64   `json:"to" binding:"required"`
+	Format        string  `json:"format" binding:"required,oneof=csv"`
+	WebhookURL    *string `json:"webhookUrl,omitempty"`
+	ScheduleEvery *int64  `json:"scheduleEvery,omitempty"`
 }

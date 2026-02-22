@@ -53,7 +53,6 @@ type MemoryClickIngestion struct {
 	workers   int
 	logger    *zap.Logger
 	startOnce sync.Once
-	stopOnce  sync.Once
 }
 
 func NewMemoryClickIngestion(bufferSize, workers int, logger *zap.Logger) *MemoryClickIngestion {

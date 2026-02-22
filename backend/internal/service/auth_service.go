@@ -63,7 +63,15 @@ func (s *AuthService) Authenticate(ctx context.Context, presented string) (*mode
 			WorkspaceID: "legacy-workspace",
 			Role:        models.RoleDeveloper,
 			Scopes: []string{
-				"links:write", "links:read", "analytics:read", "domains:write", "domains:read", "api_keys:write", "api_keys:read",
+				"links:write",
+				"links:read",
+				"analytics:read",
+				"domains:write",
+				"domains:read",
+				"api_keys:write",
+				"api_keys:read",
+				"security:write",
+				"security:read",
 			},
 		}, nil
 	}
@@ -234,6 +242,10 @@ func (s *AuthService) ListWorkspaceKeys(ctx context.Context, workspaceID string,
 		responses = append(responses, toAPIKeyResponse(&copyItem))
 	}
 	return responses, nil
+}
+
+func (s *AuthService) DeactivateAPIKey(ctx context.Context, apiKeyID string) error {
+	return s.apiKeyRepo.DeactivateAPIKey(ctx, apiKeyID)
 }
 
 func toAPIKeyResponse(item *models.APIKey) models.APIKeyResponse {

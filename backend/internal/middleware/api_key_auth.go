@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -20,11 +21,15 @@ const (
 
 // APIKeyAuth validates enterprise API keys.
 type APIKeyAuth struct {
-	authService *service.AuthService
+	authService APIKeyAuthenticator
 	logger      *zap.Logger
 }
 
-func NewAPIKeyAuth(authService *service.AuthService, logger *zap.Logger) *APIKeyAuth {
+type APIKeyAuthenticator interface {
+	Authenticate(ctx context.Context, presented string) (*models.Principal, error)
+}
+
+func NewAPIKeyAuth(authService APIKeyAuthenticator, logger *zap.Logger) *APIKeyAuth {
 	return &APIKeyAuth{authService: authService, logger: logger}
 }
 

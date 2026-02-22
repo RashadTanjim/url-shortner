@@ -12,6 +12,10 @@ const (
 	CtxCorrelationID  = "correlation_id"
 )
 
+type correlationContextKey string
+
+const correlationIDContextKey correlationContextKey = "correlation_id"
+
 // CorrelationID ensures every request has a correlation ID and propagates it.
 func CorrelationID() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -22,7 +26,7 @@ func CorrelationID() gin.HandlerFunc {
 		c.Set(CtxCorrelationID, correlationID)
 		c.Writer.Header().Set(CorrelationHeader, correlationID)
 
-		ctx := context.WithValue(c.Request.Context(), CtxCorrelationID, correlationID)
+		ctx := context.WithValue(c.Request.Context(), correlationIDContextKey, correlationID)
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	}

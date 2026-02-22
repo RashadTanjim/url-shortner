@@ -53,7 +53,9 @@ func (s *GeoIPService) LookupCountry(ctx context.Context, ip string) string {
 		s.logger.Debug("geoip request failed", zap.Error(err))
 		return "Unknown"
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode >= http.StatusBadRequest {
 		return "Unknown"

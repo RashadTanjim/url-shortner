@@ -99,7 +99,9 @@ func (s *GoogleSafeBrowsingChecker) IsUnsafe(ctx context.Context, candidateURL s
 	if err != nil {
 		return false, fmt.Errorf("safe browsing request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode >= http.StatusBadRequest {
 		return false, fmt.Errorf("safe browsing status %d", resp.StatusCode)

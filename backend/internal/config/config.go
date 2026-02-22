@@ -69,8 +69,9 @@ type RateLimitConfig struct {
 }
 
 type AuthConfig struct {
-	LegacyAPIKeys map[string]string
-	APIKeyPepper  string
+	LegacyAPIKeys      map[string]string
+	AllowLegacyAPIKeys bool
+	APIKeyPepper       string
 }
 
 type AnalyticsConfig struct {
@@ -158,6 +159,7 @@ func Load() (*Config, error) {
 	v.SetDefault("rate_limit.window", "1m")
 
 	v.SetDefault("auth.api_keys", "")
+	v.SetDefault("auth.allow_legacy_api_keys", false)
 	v.SetDefault("auth.api_key_pepper", "")
 
 	v.SetDefault("analytics.geoip_api_base_url", "http://ip-api.com")
@@ -278,8 +280,9 @@ func Load() (*Config, error) {
 			Window:   window,
 		},
 		Auth: AuthConfig{
-			LegacyAPIKeys: parseLegacyAPIKeys(v.GetString("auth.api_keys")),
-			APIKeyPepper:  strings.TrimSpace(v.GetString("auth.api_key_pepper")),
+			LegacyAPIKeys:      parseLegacyAPIKeys(v.GetString("auth.api_keys")),
+			AllowLegacyAPIKeys: v.GetBool("auth.allow_legacy_api_keys"),
+			APIKeyPepper:       strings.TrimSpace(v.GetString("auth.api_key_pepper")),
 		},
 		Analytics: AnalyticsConfig{
 			GeoIPAPIBaseURL:      strings.TrimRight(v.GetString("analytics.geoip_api_base_url"), "/"),

@@ -6,6 +6,9 @@ groups:
         for: 2m
         labels:
           severity: critical
+          team: platform
+          service: url-shortener
+          route: pager
         annotations:
           summary: URL shortener API is down
           description: Prometheus cannot scrape the API metrics endpoint.
@@ -15,6 +18,9 @@ groups:
         for: 10m
         labels:
           severity: warning
+          team: platform
+          service: url-shortener
+          route: slack
         annotations:
           summary: Redirect latency p95 is elevated
           description: Redirect p95 has stayed above 350ms for 10 minutes.
@@ -24,6 +30,9 @@ groups:
         for: 10m
         labels:
           severity: warning
+          team: platform
+          service: url-shortener
+          route: slack
         annotations:
           summary: Cache hit ratio dropped
           description: Cache hit ratio has been below 40% for 10 minutes.
@@ -33,6 +42,9 @@ groups:
         for: 10m
         labels:
           severity: warning
+          team: platform
+          service: url-shortener
+          route: slack
         annotations:
           summary: DynamoDB p95 operation latency is high
           description: One or more DynamoDB operations have p95 > 250ms for 10 minutes.

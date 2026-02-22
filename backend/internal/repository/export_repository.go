@@ -12,4 +12,5 @@ type ExportRepository interface {
 	GetExportJob(ctx context.Context, exportID string) (*models.AnalyticsExportJob, error)
 	UpdateExportJob(ctx context.Context, job *models.AnalyticsExportJob) error
 	ListExportsByWorkspace(ctx context.Context, workspaceID string, limit int32) ([]models.AnalyticsExportJob, error)
+	ListScheduledDue(ctx context.Context, dueUnix int64, limit int32) ([]models.AnalyticsExportJob, error)
 }

@@ -75,8 +75,48 @@ variable "click_events_table_name" {
   default = "click_events"
 }
 
+variable "api_keys_table_name" {
+  type    = string
+  default = "api_keys"
+}
+
+variable "custom_domains_table_name" {
+  type    = string
+  default = "custom_domains"
+}
+
+variable "blocked_domains_table_name" {
+  type    = string
+  default = "blocked_domains"
+}
+
+variable "analytics_exports_table_name" {
+  type    = string
+  default = "analytics_exports"
+}
+
+variable "workspaces_table_name" {
+  type    = string
+  default = "workspaces"
+}
+
+variable "workspace_members_table_name" {
+  type    = string
+  default = "workspace_members"
+}
+
 variable "auth_api_keys" {
   type = string
+}
+
+variable "auth_allow_legacy_api_keys" {
+  type    = bool
+  default = false
+}
+
+variable "auth_api_key_pepper" {
+  type    = string
+  default = ""
 }
 
 variable "rate_limit_requests" {
@@ -87,6 +127,56 @@ variable "rate_limit_requests" {
 variable "rate_limit_window" {
   type    = string
   default = "1m"
+}
+
+variable "max_risk_score" {
+  type    = number
+  default = 70
+}
+
+variable "async_ingestion_provider" {
+  type    = string
+  default = "memory"
+}
+
+variable "async_ingestion_sqs_queue_url" {
+  type    = string
+  default = ""
+}
+
+variable "async_ingestion_kinesis_stream_name" {
+  type    = string
+  default = ""
+}
+
+variable "tracing_enabled" {
+  type    = bool
+  default = true
+}
+
+variable "tracing_exporter" {
+  type    = string
+  default = "stdout"
+}
+
+variable "tracing_otlp_endpoint" {
+  type    = string
+  default = ""
+}
+
+variable "tracing_sample_ratio" {
+  type    = number
+  default = 1.0
+}
+
+variable "redis_maxmemory_policy" {
+  type    = string
+  default = "allkeys-lru"
+}
+
+variable "export_webhook_url" {
+  type    = string
+  default = ""
 }
 
 variable "tags" {

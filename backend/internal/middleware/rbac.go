@@ -24,7 +24,7 @@ func RequireRole(rbac *service.RBACService, minimum models.Role) gin.HandlerFunc
 func RequireScopes(rbac *service.RBACService, scopes ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		principal := GetPrincipal(c)
-		if !rbac.RequireScopes(principal, scopes) {
+		if !rbac.RequireScopes(principal, scopes...) {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "missing required scopes"})
 			return
 		}

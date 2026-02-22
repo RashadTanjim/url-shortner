@@ -24,6 +24,11 @@ const router = createRouter({
       name: 'api-keys',
       component: () => import('@/views/APIKeysView.vue'),
     },
+    {
+      path: '/domains',
+      name: 'domains',
+      component: () => import('@/views/DomainsView.vue'),
+    },
   ],
 });
 

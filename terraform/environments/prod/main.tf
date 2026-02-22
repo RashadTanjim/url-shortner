@@ -52,14 +52,25 @@ module "ecr" {
 }
 
 module "dynamodb" {
-  source                  = "../../modules/dynamodb"
-  urls_table_name         = "${local.name_prefix}-${var.urls_table_name}"
-  click_events_table_name = "${local.name_prefix}-${var.click_events_table_name}"
-  user_index_name         = "userId-index"
-  date_index_name         = "shortCode-date-index"
-  min_capacity            = 10
-  max_capacity            = 1000
-  tags                    = local.common_tags
+  source                       = "../../modules/dynamodb"
+  urls_table_name              = "${local.name_prefix}-${var.urls_table_name}"
+  click_events_table_name      = "${local.name_prefix}-${var.click_events_table_name}"
+  api_keys_table_name          = "${local.name_prefix}-${var.api_keys_table_name}"
+  custom_domains_table_name    = "${local.name_prefix}-${var.custom_domains_table_name}"
+  blocked_domains_table_name   = "${local.name_prefix}-${var.blocked_domains_table_name}"
+  analytics_exports_table_name = "${local.name_prefix}-${var.analytics_exports_table_name}"
+  workspaces_table_name        = "${local.name_prefix}-${var.workspaces_table_name}"
+  workspace_members_table_name = "${local.name_prefix}-${var.workspace_members_table_name}"
+  user_index_name              = "userId-index"
+  lookup_index_name            = "lookupKey-index"
+  date_index_name              = "shortCode-date-index"
+  api_key_workspace_index_name = "workspaceId-index"
+  domain_workspace_index_name  = "workspaceId-index"
+  export_workspace_index_name  = "workspaceId-index"
+  min_capacity                 = 10
+  max_capacity                 = 1000
+  target_utilization_percent   = 65
+  tags                         = local.common_tags
 }
 
 module "acm" {
@@ -87,13 +98,14 @@ module "elasticache" {
   subnet_ids         = module.vpc.private_subnet_ids
   security_group_ids = [aws_security_group.redis.id]
   node_type          = var.redis_node_type
+  maxmemory_policy   = var.redis_maxmemory_policy
   tags               = local.common_tags
 }
 
 module "iam" {
   source              = "../../modules/iam"
   name_prefix         = local.name_prefix
-  dynamodb_table_arns = [module.dynamodb.urls_table_arn, module.dynamodb.click_events_table_arn]
+  dynamodb_table_arns = module.dynamodb.all_table_arns
   log_group_arn       = "arn:aws:logs:${var.aws_region}:*:log-group:${local.log_group_name}"
   tags                = local.common_tags
 }
@@ -113,15 +125,41 @@ module "ecs" {
   log_group_name          = local.log_group_name
 
   environment = {
-    SERVER_PORT                 = "8080"
-    APP_BASE_URL                = var.enable_https ? "https://${var.domain_name}" : "http://${module.alb.alb_dns_name}"
-    DYNAMODB_REGION             = var.aws_region
-    DYNAMODB_URLS_TABLE         = module.dynamodb.urls_table_name
-    DYNAMODB_CLICK_EVENTS_TABLE = module.dynamodb.click_events_table_name
-    REDIS_ADDR                  = "${module.elasticache.primary_endpoint_address}:${module.elasticache.port}"
-    AUTH_API_KEYS               = var.auth_api_keys
-    RATE_LIMIT_REQUESTS         = tostring(var.rate_limit_requests)
-    RATE_LIMIT_WINDOW           = var.rate_limit_window
+    SERVER_PORT                         = "8080"
+    APP_BASE_URL                        = var.enable_https ? "https://${var.domain_name}" : "http://${module.alb.alb_dns_name}"
+    APP_PRIMARY_DOMAIN                  = var.enable_https ? var.domain_name : module.alb.alb_dns_name
+    APP_CLOUDFRONT_DOMAIN               = module.cloudfront.distribution_domain_name
+    DYNAMODB_REGION                     = var.aws_region
+    DYNAMODB_URLS_TABLE                 = module.dynamodb.urls_table_name
+    DYNAMODB_CLICK_EVENTS_TABLE         = module.dynamodb.click_events_table_name
+    DYNAMODB_API_KEYS_TABLE             = module.dynamodb.api_keys_table_name
+    DYNAMODB_CUSTOM_DOMAINS_TABLE       = module.dynamodb.custom_domains_table_name
+    DYNAMODB_BLOCKED_DOMAINS_TABLE      = module.dynamodb.blocked_domains_table_name
+    DYNAMODB_ANALYTICS_EXPORTS_TABLE    = module.dynamodb.analytics_exports_table_name
+    DYNAMODB_WORKSPACES_TABLE           = module.dynamodb.workspaces_table_name
+    DYNAMODB_WORKSPACE_MEMBERS_TABLE    = module.dynamodb.workspace_members_table_name
+    DYNAMODB_USER_INDEX_NAME            = "userId-index"
+    DYNAMODB_URL_LOOKUP_INDEX_NAME      = "lookupKey-index"
+    DYNAMODB_DATE_INDEX_NAME            = "shortCode-date-index"
+    DYNAMODB_API_KEY_WORKSPACE_INDEX    = "workspaceId-index"
+    DYNAMODB_DOMAIN_WORKSPACE_INDEX     = "workspaceId-index"
+    DYNAMODB_EXPORT_WORKSPACE_INDEX     = "workspaceId-index"
+    REDIS_ADDR                          = "${module.elasticache.primary_endpoint_address}:${module.elasticache.port}"
+    AUTH_ALLOW_LEGACY_API_KEYS          = tostring(var.auth_allow_legacy_api_keys)
+    AUTH_API_KEYS                       = var.auth_api_keys
+    AUTH_API_KEY_PEPPER                 = var.auth_api_key_pepper
+    RATE_LIMIT_REQUESTS                 = tostring(var.rate_limit_requests)
+    RATE_LIMIT_WINDOW                   = var.rate_limit_window
+    SECURITY_MAX_RISK_SCORE             = tostring(var.max_risk_score)
+    ASYNC_INGESTION_PROVIDER            = var.async_ingestion_provider
+    ASYNC_INGESTION_SQS_QUEUE_URL       = var.async_ingestion_sqs_queue_url
+    ASYNC_INGESTION_KINESIS_STREAM_NAME = var.async_ingestion_kinesis_stream_name
+    TRACING_ENABLED                     = tostring(var.tracing_enabled)
+    TRACING_EXPORTER                    = var.tracing_exporter
+    TRACING_OTLP_ENDPOINT               = var.tracing_otlp_endpoint
+    TRACING_SAMPLE_RATIO                = tostring(var.tracing_sample_ratio)
+    EXPORT_S3_BUCKET                    = module.s3.bucket_id
+    EXPORT_BI_WEBHOOK_URL               = var.export_webhook_url
   }
 
   tags = local.common_tags

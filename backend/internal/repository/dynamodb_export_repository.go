@@ -126,6 +126,34 @@ func (r *DynamoExportRepository) ListExportsByWorkspace(ctx context.Context, wor
 	return items, nil
 }
 
+func (r *DynamoExportRepository) ListScheduledDue(ctx context.Context, dueUnix int64, limit int32) ([]models.AnalyticsExportJob, error) {
+	start := time.Now()
+	defer r.observe("scan_scheduled_exports_due", start)
+
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+
+	result, err := r.client.Scan(ctx, &dynamodb.ScanInput{
+		TableName:        &r.tableName,
+		FilterExpression: stringPtr("isScheduled = :scheduled AND attribute_exists(nextRunAt) AND nextRunAt <= :due"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":scheduled": &types.AttributeValueMemberBOOL{Value: true},
+			":due":       &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", dueUnix)},
+		},
+		Limit: &limit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan scheduled export jobs: %w", err)
+	}
+
+	items := make([]models.AnalyticsExportJob, 0, len(result.Items))
+	if err := attributevalue.UnmarshalListOfMaps(result.Items, &items); err != nil {
+		return nil, fmt.Errorf("unmarshal scheduled export jobs: %w", err)
+	}
+	return items, nil
+}
+
 func (r *DynamoExportRepository) observe(operation string, start time.Time) {
 	if r.metrics == nil {
 		return

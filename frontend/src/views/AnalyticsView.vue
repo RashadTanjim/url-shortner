@@ -23,6 +23,8 @@ const urlStore = useURLStore();
 const analyticsStore = useAnalyticsStore();
 
 const selectedShortCode = ref('');
+const exportWebhookURL = ref('');
+const exportScheduleEvery = ref<number | null>(null);
 const filters = reactive({
   granularity: 'hour' as 'minute' | 'hour' | 'day',
   from: Math.floor(Date.now() / 1000) - 24 * 3600,
@@ -86,6 +88,19 @@ async function loadAnalytics() {
   });
 }
 
+async function requestExport() {
+  if (!selectedShortCode.value) {
+    return;
+  }
+  await analyticsStore.requestExport(
+    selectedShortCode.value,
+    filters.from,
+    filters.to,
+    exportWebhookURL.value,
+    exportScheduleEvery.value || undefined,
+  );
+}
+
 watch(
   () => route.query.shortCode,
   (queryShortCode) => {
@@ -105,7 +120,7 @@ onMounted(async () => {
     selectedShortCode.value = urlStore.items[0].shortCode;
   }
 
-  await loadAnalytics();
+  await Promise.all([loadAnalytics(), analyticsStore.fetchExports()]);
 });
 </script>
 
@@ -115,9 +130,21 @@ onMounted(async () => {
       <div class="mb-5 flex flex-wrap items-end gap-3">
         <div class="min-w-56 flex-1">
           <label class="mb-2 block text-sm font-semibold">Short URL</label>
-          <select v-model="selectedShortCode" class="input">
-            <option disabled value="">Select URL</option>
-            <option v-for="item in urlStore.items" :key="item.shortCode" :value="item.shortCode">
+          <select
+            v-model="selectedShortCode"
+            class="input"
+          >
+            <option
+              disabled
+              value=""
+            >
+              Select URL
+            </option>
+            <option
+              v-for="item in urlStore.items"
+              :key="item.shortCode"
+              :value="item.shortCode"
+            >
               {{ item.shortUrl }}
             </option>
           </select>
@@ -125,70 +152,150 @@ onMounted(async () => {
 
         <div>
           <label class="mb-2 block text-sm font-semibold">Granularity</label>
-          <select v-model="filters.granularity" class="input min-w-32">
-            <option value="minute">Minute</option>
-            <option value="hour">Hour</option>
-            <option value="day">Day</option>
+          <select
+            v-model="filters.granularity"
+            class="input min-w-32"
+          >
+            <option value="minute">
+              Minute
+            </option>
+            <option value="hour">
+              Hour
+            </option>
+            <option value="day">
+              Day
+            </option>
           </select>
         </div>
 
         <div>
           <label class="mb-2 block text-sm font-semibold">From (Unix)</label>
-          <input v-model.number="filters.from" class="input min-w-36" type="number" />
+          <input
+            v-model.number="filters.from"
+            class="input min-w-36"
+            type="number"
+          >
         </div>
 
         <div>
           <label class="mb-2 block text-sm font-semibold">To (Unix)</label>
-          <input v-model.number="filters.to" class="input min-w-36" type="number" />
+          <input
+            v-model.number="filters.to"
+            class="input min-w-36"
+            type="number"
+          >
         </div>
 
-        <button class="btn-primary" type="button" @click="loadAnalytics">Refresh</button>
+        <button
+          class="btn-primary"
+          type="button"
+          @click="loadAnalytics"
+        >
+          Refresh
+        </button>
       </div>
 
-      <p v-if="analyticsStore.error" class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+      <div class="mb-4 grid gap-3 lg:grid-cols-[1fr_16rem_auto]">
+        <input
+          v-model="exportWebhookURL"
+          class="input"
+          placeholder="Webhook URL (optional)"
+          type="url"
+        >
+        <input
+          v-model.number="exportScheduleEvery"
+          class="input"
+          min="0"
+          placeholder="Schedule seconds (optional)"
+          type="number"
+        >
+        <button
+          class="btn-secondary"
+          type="button"
+          @click="requestExport"
+        >
+          Request/Schedule CSV Export
+        </button>
+      </div>
+
+      <p
+        v-if="analyticsStore.error"
+        class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+      >
         {{ analyticsStore.error }}
       </p>
 
-      <div v-if="analyticsStore.current" class="grid gap-3 sm:grid-cols-3">
+      <div
+        v-if="analyticsStore.current"
+        class="grid gap-3 sm:grid-cols-3"
+      >
         <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <p class="text-xs uppercase tracking-wide text-slate-500">Selected</p>
-          <p class="mt-1 truncate text-sm font-semibold">{{ selectedURL?.shortUrl || analyticsStore.current.shortCode }}</p>
+          <p class="text-xs uppercase tracking-wide text-slate-500">
+            Selected
+          </p>
+          <p class="mt-1 truncate text-sm font-semibold">
+            {{ selectedURL?.shortUrl || analyticsStore.current.shortCode }}
+          </p>
         </div>
         <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <p class="text-xs uppercase tracking-wide text-slate-500">Total Clicks</p>
-          <p class="mt-1 text-2xl font-bold text-brand-dark">{{ analyticsStore.current.totalClicks }}</p>
+          <p class="text-xs uppercase tracking-wide text-slate-500">
+            Total Clicks
+          </p>
+          <p class="mt-1 text-2xl font-bold text-brand-dark">
+            {{ analyticsStore.current.totalClicks }}
+          </p>
         </div>
         <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <p class="text-xs uppercase tracking-wide text-slate-500">Unique IPs</p>
-          <p class="mt-1 text-2xl font-bold text-blue-700">{{ analyticsStore.current.uniqueClicks }}</p>
+          <p class="text-xs uppercase tracking-wide text-slate-500">
+            Unique IPs
+          </p>
+          <p class="mt-1 text-2xl font-bold text-blue-700">
+            {{ analyticsStore.current.uniqueClicks }}
+          </p>
         </div>
       </div>
     </article>
 
     <article class="grid gap-6 lg:grid-cols-[1.4fr_0.6fr]">
       <div class="card p-6">
-        <h3 class="mb-4 font-display text-xl font-bold">Clicks Over Time</h3>
+        <h3 class="mb-4 font-display text-xl font-bold">
+          Clicks Over Time
+        </h3>
         <div class="h-80">
-          <Line :data="lineData" :options="lineOptions" />
+          <Line
+            :data="lineData"
+            :options="lineOptions"
+          />
         </div>
       </div>
 
       <div class="card p-6">
-        <h3 class="mb-4 font-display text-xl font-bold">Top Countries</h3>
+        <h3 class="mb-4 font-display text-xl font-bold">
+          Top Countries
+        </h3>
         <div class="h-80">
-          <Pie :data="pieData" :options="pieOptions" />
+          <Pie
+            :data="pieData"
+            :options="pieOptions"
+          />
         </div>
       </div>
     </article>
 
     <article class="card p-6">
-      <h3 class="mb-4 font-display text-xl font-bold">Top Referrers</h3>
+      <h3 class="mb-4 font-display text-xl font-bold">
+        Top Referrers
+      </h3>
       <div class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">
           <thead>
             <tr class="border-b border-slate-200 text-slate-500">
-              <th class="py-2 pr-4">Referrer</th>
-              <th class="py-2">Clicks</th>
+              <th class="py-2 pr-4">
+                Referrer
+              </th>
+              <th class="py-2">
+                Clicks
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -197,8 +304,70 @@ onMounted(async () => {
               :key="referrer.name"
               class="border-b border-slate-100"
             >
-              <td class="py-3 pr-4">{{ referrer.name }}</td>
-              <td class="py-3 font-semibold text-brand-dark">{{ referrer.count }}</td>
+              <td class="py-3 pr-4">
+                {{ referrer.name }}
+              </td>
+              <td class="py-3 font-semibold text-brand-dark">
+                {{ referrer.count }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <article class="card p-6">
+      <h3 class="mb-4 font-display text-xl font-bold">
+        Export Jobs
+      </h3>
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-left text-sm">
+          <thead>
+            <tr class="border-b border-slate-200 text-slate-500">
+              <th class="py-2 pr-4">
+                Export ID
+              </th>
+              <th class="py-2 pr-4">
+                URL
+              </th>
+              <th class="py-2 pr-4">
+                Status
+              </th>
+              <th class="py-2 pr-4">
+                Requested
+              </th>
+              <th class="py-2 pr-4">
+                Next Run
+              </th>
+              <th class="py-2">
+                Artifact
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="job in analyticsStore.exports"
+              :key="job.exportId"
+              class="border-b border-slate-100"
+            >
+              <td class="py-3 pr-4 font-mono text-xs">
+                {{ job.exportId }}
+              </td>
+              <td class="py-3 pr-4">
+                {{ job.shortCode }}
+              </td>
+              <td class="py-3 pr-4">
+                {{ job.status }}
+              </td>
+              <td class="py-3 pr-4">
+                {{ new Date(job.requestedAt * 1000).toLocaleString() }}
+              </td>
+              <td class="py-3 pr-4">
+                {{ job.nextRunAt ? new Date(job.nextRunAt * 1000).toLocaleString() : '-' }}
+              </td>
+              <td class="py-3">
+                {{ job.s3Key || '-' }}
+              </td>
             </tr>
           </tbody>
         </table>

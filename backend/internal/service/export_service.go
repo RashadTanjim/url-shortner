@@ -58,6 +58,7 @@ type ExportService struct {
 	analytics      *AnalyticsService
 	s3Client       *s3.Client
 	bucket         string
+	scheduleEvery  time.Duration
 	webhookClient  *http.Client
 	defaultWebhook string
 	queue          ExportQueue
@@ -65,7 +66,7 @@ type ExportService struct {
 	now            func() time.Time
 }
 
-func NewExportService(repo repository.ExportRepository, analytics *AnalyticsService, s3Client *s3.Client, bucket string, webhookTimeout time.Duration, defaultWebhook string, logger *zap.Logger) *ExportService {
+func NewExportService(repo repository.ExportRepository, analytics *AnalyticsService, s3Client *s3.Client, bucket string, scheduleEvery, webhookTimeout time.Duration, defaultWebhook string, logger *zap.Logger) *ExportService {
 	if webhookTimeout <= 0 {
 		webhookTimeout = 5 * time.Second
 	}
@@ -74,6 +75,7 @@ func NewExportService(repo repository.ExportRepository, analytics *AnalyticsServ
 		analytics:      analytics,
 		s3Client:       s3Client,
 		bucket:         strings.TrimSpace(bucket),
+		scheduleEvery:  scheduleEvery,
 		webhookClient:  &http.Client{Timeout: webhookTimeout},
 		defaultWebhook: strings.TrimSpace(defaultWebhook),
 		queue:          newInMemoryExportQueue(256),
@@ -98,29 +100,47 @@ func (s *ExportService) Start(ctx context.Context) {
 			}
 		}
 	}()
+
+	if s.scheduleEvery > 0 {
+		go s.runScheduler(ctx)
+	}
 }
 
 func (s *ExportService) RequestExport(ctx context.Context, principal *models.Principal, req models.CreateAnalyticsExportRequest) (*models.AnalyticsExportJob, error) {
 	requestedAt := s.now().UTC().Unix()
 	exportID := uuid.NewString()
+	isScheduled := req.ScheduleEvery != nil && *req.ScheduleEvery > 0
 	status := "queued"
+	if isScheduled {
+		status = "scheduled"
+	}
 
 	job := &models.AnalyticsExportJob{
-		ExportID:    exportID,
-		WorkspaceID: principal.WorkspaceID,
-		OrgID:       principal.OrgID,
-		ShortCode:   req.ShortCode,
-		Format:      req.Format,
-		Status:      status,
-		RequestedAt: requestedAt,
-		RequestedBy: principal.UserID,
-		FromUnix:    req.From,
-		ToUnix:      req.To,
-		WebhookURL:  req.WebhookURL,
+		ExportID:      exportID,
+		WorkspaceID:   principal.WorkspaceID,
+		OrgID:         principal.OrgID,
+		ShortCode:     req.ShortCode,
+		Format:        req.Format,
+		Status:        status,
+		IsScheduled:   isScheduled,
+		ScheduleEvery: req.ScheduleEvery,
+		RequestedAt:   requestedAt,
+		RequestedBy:   principal.UserID,
+		FromUnix:      req.From,
+		ToUnix:        req.To,
+		WebhookURL:    req.WebhookURL,
+	}
+	if isScheduled {
+		nextRunAt := requestedAt + s.resolveScheduleSeconds(job)
+		job.NextRunAt = &nextRunAt
 	}
 
 	if err := s.repo.CreateExportJob(ctx, job); err != nil {
 		return nil, err
+	}
+
+	if isScheduled {
+		return job, nil
 	}
 
 	if err := s.queue.Enqueue(exportID); err != nil {
@@ -144,6 +164,7 @@ func (s *ExportService) processJob(ctx context.Context, exportID string) error {
 	}
 
 	job.Status = "processing"
+	job.FailureReason = nil
 	if err := s.repo.UpdateExportJob(ctx, job); err != nil {
 		return err
 	}
@@ -174,8 +195,16 @@ func (s *ExportService) processJob(ctx context.Context, exportID string) error {
 	}
 
 	nowUnix := s.now().UTC().Unix()
-	job.Status = "completed"
 	job.CompletedAt = &nowUnix
+	if job.IsScheduled {
+		job.Status = "scheduled"
+		job.LastRunAt = &nowUnix
+		nextRunAt := nowUnix + s.resolveScheduleSeconds(job)
+		job.NextRunAt = &nextRunAt
+		job.FailureReason = nil
+	} else {
+		job.Status = "completed"
+	}
 	if err := s.repo.UpdateExportJob(ctx, job); err != nil {
 		return err
 	}
@@ -188,10 +217,85 @@ func (s *ExportService) processJob(ctx context.Context, exportID string) error {
 
 func (s *ExportService) markFailed(ctx context.Context, job *models.AnalyticsExportJob, reason string) error {
 	nowUnix := s.now().UTC().Unix()
-	job.Status = "failed"
 	job.CompletedAt = &nowUnix
+	if job.IsScheduled {
+		job.Status = "scheduled"
+		job.LastRunAt = &nowUnix
+		nextRunAt := nowUnix + s.resolveScheduleSeconds(job)
+		job.NextRunAt = &nextRunAt
+	} else {
+		job.Status = "failed"
+	}
 	job.FailureReason = &reason
 	return s.repo.UpdateExportJob(ctx, job)
+}
+
+func (s *ExportService) runScheduler(ctx context.Context) {
+	pollEvery := 30 * time.Second
+	if s.scheduleEvery > 0 && s.scheduleEvery < pollEvery {
+		pollEvery = s.scheduleEvery
+	}
+	if pollEvery <= 0 {
+		pollEvery = 30 * time.Second
+	}
+
+	ticker := time.NewTicker(pollEvery)
+	defer ticker.Stop()
+
+	for {
+		if err := s.enqueueDueScheduled(ctx); err != nil {
+			s.logger.Warn("scheduled export enqueue failed", zap.Error(err))
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *ExportService) enqueueDueScheduled(ctx context.Context) error {
+	nowUnix := s.now().UTC().Unix()
+	dueItems, err := s.repo.ListScheduledDue(ctx, nowUnix, 200)
+	if err != nil {
+		return err
+	}
+
+	for _, item := range dueItems {
+		job := item
+		if !job.IsScheduled {
+			continue
+		}
+		interval := s.resolveScheduleSeconds(&job)
+		nextRun := nowUnix + interval
+		job.NextRunAt = &nextRun
+		job.Status = "queued"
+		if err := s.repo.UpdateExportJob(ctx, &job); err != nil {
+			s.logger.Warn("failed to update scheduled export before queueing", zap.Error(err), zap.String("exportId", job.ExportID))
+			continue
+		}
+		if err := s.queue.Enqueue(job.ExportID); err != nil {
+			retryAt := nowUnix + int64((30 * time.Second).Seconds())
+			job.Status = "scheduled"
+			job.NextRunAt = &retryAt
+			reason := fmt.Sprintf("queue enqueue failed: %v", err)
+			job.FailureReason = &reason
+			_ = s.repo.UpdateExportJob(ctx, &job)
+			s.logger.Warn("failed to enqueue scheduled export", zap.Error(err), zap.String("exportId", job.ExportID))
+		}
+	}
+	return nil
+}
+
+func (s *ExportService) resolveScheduleSeconds(job *models.AnalyticsExportJob) int64 {
+	if job != nil && job.ScheduleEvery != nil && *job.ScheduleEvery > 0 {
+		return *job.ScheduleEvery
+	}
+	if s.scheduleEvery > 0 {
+		return int64(s.scheduleEvery.Seconds())
+	}
+	return int64((12 * time.Hour).Seconds())
 }
 
 func (s *ExportService) notifyWebhook(ctx context.Context, job *models.AnalyticsExportJob) error {
@@ -227,7 +331,9 @@ func (s *ExportService) notifyWebhook(ctx context.Context, job *models.Analytics
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode >= http.StatusBadRequest {
 		return fmt.Errorf("webhook status %d", resp.StatusCode)
 	}
@@ -251,4 +357,8 @@ func buildAnalyticsCSV(analytics *models.URLAnalyticsResponse) ([]byte, error) {
 		return nil, err
 	}
 	return buffer.Bytes(), nil
+}
+
+func stringPtr(value string) *string {
+	return &value
 }

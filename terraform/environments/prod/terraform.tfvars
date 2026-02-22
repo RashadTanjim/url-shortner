@@ -13,4 +13,15 @@ desired_count = 3
 rate_limit_requests = 1000
 rate_limit_window   = "1m"
 
-auth_api_keys = "replace-with-production-keys"
+auth_api_keys                 = ""
+auth_allow_legacy_api_keys    = false
+auth_api_key_pepper           = "replace-with-secure-pepper"
+redis_maxmemory_policy        = "allkeys-lru"
+max_risk_score                = 70
+async_ingestion_provider      = "sqs"
+async_ingestion_sqs_queue_url = "https://sqs.us-east-1.amazonaws.com/123456789012/url-shortener-clicks"
+tracing_enabled               = true
+tracing_exporter              = "otlp"
+tracing_otlp_endpoint         = "otel-collector.monitoring.svc.cluster.local:4318"
+tracing_sample_ratio          = 0.2
+export_webhook_url            = "https://hooks.example.com/url-shortener/exports"

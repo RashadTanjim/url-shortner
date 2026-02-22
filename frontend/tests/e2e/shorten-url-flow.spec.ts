@@ -11,6 +11,10 @@ test('shorten URL flow renders response', async ({ page }) => {
         originalUrl: 'https://example.com/very/long/path',
         createdAt: Math.floor(Date.now() / 1000),
         clickCount: 0,
+        isActive: true,
+        oneTime: false,
+        riskScore: 5,
+        requiresAuth: false,
       }),
     });
   });

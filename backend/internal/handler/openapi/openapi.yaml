@@ -1,0 +1,178 @@
+openapi: 3.1.0
+info:
+  title: Enterprise URL Shortener API
+  version: 2.0.0
+servers:
+  - url: /api/v1
+paths:
+  /urls:
+    post:
+      summary: Create short URL
+      responses:
+        '201':
+          description: Created
+    get:
+      summary: List URLs for current user
+      responses:
+        '200':
+          description: OK
+  /urls/bulk:
+    post:
+      summary: Bulk create short URLs
+      responses:
+        '201':
+          description: Created
+  /urls/{shortCode}:
+    patch:
+      summary: Update URL destination or expiry
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Updated
+  /urls/{shortCode}/pause:
+    post:
+      summary: Pause URL
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Updated
+  /urls/{shortCode}/reactivate:
+    post:
+      summary: Reactivate URL
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Updated
+  /urls/{shortCode}/password/verify:
+    post:
+      summary: Validate link password
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Valid password
+  /urls/{shortCode}/analytics:
+    get:
+      summary: URL analytics
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Analytics data
+  /domains:
+    post:
+      summary: Register custom domain
+      responses:
+        '201':
+          description: Created
+    get:
+      summary: List custom domains
+      responses:
+        '200':
+          description: OK
+  /domains/{domainName}/verify:
+    post:
+      summary: Verify custom domain
+      parameters:
+        - $ref: '#/components/parameters/DomainName'
+      responses:
+        '200':
+          description: Verified
+  /api-keys:
+    post:
+      summary: Create API key
+      responses:
+        '201':
+          description: Created
+    get:
+      summary: List API keys
+      responses:
+        '200':
+          description: OK
+  /api-keys/{apiKeyId}/rotate:
+    post:
+      summary: Rotate API key
+      parameters:
+        - $ref: '#/components/parameters/APIKeyID'
+      responses:
+        '200':
+          description: Rotated
+  /api-keys/{apiKeyId}/deactivate:
+    post:
+      summary: Deactivate API key
+      parameters:
+        - $ref: '#/components/parameters/APIKeyID'
+      responses:
+        '200':
+          description: Deactivated
+  /security/blocked-domains:
+    post:
+      summary: Add blocked destination domain
+      responses:
+        '201':
+          description: Created
+    get:
+      summary: List blocked destination domains
+      responses:
+        '200':
+          description: OK
+  /exports:
+    post:
+      summary: Request analytics export
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shortCode, from, to, format]
+              properties:
+                shortCode:
+                  type: string
+                from:
+                  type: integer
+                  format: int64
+                to:
+                  type: integer
+                  format: int64
+                format:
+                  type: string
+                  enum: [csv]
+                webhookUrl:
+                  type: string
+                  format: uri
+                scheduleEvery:
+                  type: integer
+                  format: int64
+                  description: Interval in seconds for recurring exports.
+      responses:
+        '202':
+          description: Queued or scheduled
+    get:
+      summary: List export jobs
+      responses:
+        '200':
+          description: OK
+components:
+  parameters:
+    ShortCode:
+      name: shortCode
+      in: path
+      required: true
+      schema:
+        type: string
+    DomainName:
+      name: domainName
+      in: path
+      required: true
+      schema:
+        type: string
+    APIKeyID:
+      name: apiKeyId
+      in: path
+      required: true
+      schema:
+        type: string

@@ -188,11 +188,14 @@ func (r *RedisCacheRepository) AcquireOneTimeAccess(ctx context.Context, lookupK
 	if ttl <= 0 {
 		ttl = 365 * 24 * time.Hour
 	}
-	result, err := r.client.SetNX(ctx, oneTimeAccessPrefix+lookupKey, "1", ttl).Result()
+	result, err := r.client.SetArgs(ctx, oneTimeAccessPrefix+lookupKey, "1", redis.SetArgs{
+		TTL:  ttl,
+		Mode: "NX",
+	}).Result()
 	if err != nil {
-		return false, fmt.Errorf("setnx one-time access: %w", err)
+		return false, fmt.Errorf("set one-time access: %w", err)
 	}
-	return result, nil
+	return result == "OK", nil
 }
 
 func (r *RedisCacheRepository) IncrementClickBuffer(ctx context.Context, shortCode string) error {

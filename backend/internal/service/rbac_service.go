@@ -16,7 +16,7 @@ func (s *RBACService) RequireRole(principal *models.Principal, minimum models.Ro
 	return principal.IsAtLeast(minimum)
 }
 
-func (s *RBACService) RequireScopes(principal *models.Principal, scopes []string) bool {
+func (s *RBACService) RequireScopes(principal *models.Principal, scopes ...string) bool {
 	if principal == nil {
 		return false
 	}
