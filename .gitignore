@@ -26,3 +26,4 @@ frontend/playwright-report/
 .env
 .env.local
 .iml
+/.idea/
