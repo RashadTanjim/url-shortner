@@ -80,3 +80,28 @@ func TestRedisCache_WarmAndGetAPIKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "user-1", userID)
 }
+
+func TestRedisCache_LinkAndInvalidatePrincipalsByAPIKeyID(t *testing.T) {
+	repo, cleanup := setupRedisCache(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	principal := &models.Principal{
+		APIKeyID:    "api-1",
+		UserID:      "user-1",
+		OrgID:       "org-1",
+		WorkspaceID: "workspace-1",
+		Role:        models.RoleDeveloper,
+		Scopes:      []string{"links:read"},
+	}
+
+	require.NoError(t, repo.SetCachedPrincipal(ctx, "digest-1", principal, time.Minute))
+	require.NoError(t, repo.LinkPrincipalCacheKey(ctx, "api-1", "digest-1", time.Minute))
+
+	_, err := repo.GetCachedPrincipal(ctx, "digest-1")
+	require.NoError(t, err)
+
+	require.NoError(t, repo.InvalidatePrincipalsByAPIKeyID(ctx, "api-1"))
+	_, err = repo.GetCachedPrincipal(ctx, "digest-1")
+	require.ErrorIs(t, err, ErrCacheMiss)
+}

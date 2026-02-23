@@ -23,6 +23,11 @@ type APIKeyAuthCache interface {
 	SetCachedPrincipal(ctx context.Context, cacheKey string, principal *models.Principal, ttl time.Duration) error
 }
 
+type apiKeyPrincipalIndexCache interface {
+	LinkPrincipalCacheKey(ctx context.Context, apiKeyID, cacheKey string, ttl time.Duration) error
+	InvalidatePrincipalsByAPIKeyID(ctx context.Context, apiKeyID string) error
+}
+
 // AuthService validates API keys and provides key lifecycle operations.
 type AuthService struct {
 	apiKeyRepo repository.APIKeyRepository
@@ -128,6 +133,8 @@ func (s *AuthService) Authenticate(ctx context.Context, presented string) (*mode
 		}
 		if err := s.cache.SetCachedPrincipal(ctx, cacheKey, principal, ttl); err != nil {
 			s.logger.Warn("auth principal cache write failed", zap.Error(err))
+		} else if err := s.linkPrincipalCacheKey(ctx, item.APIKeyID, cacheKey, ttl); err != nil {
+			s.logger.Warn("auth principal cache index write failed", zap.Error(err), zap.String("apiKeyID", item.APIKeyID))
 		}
 	}
 
@@ -223,6 +230,9 @@ func (s *AuthService) RotateAPIKey(ctx context.Context, apiKeyID string, req mod
 	if err := s.apiKeyRepo.UpdateAPIKey(ctx, existing); err != nil {
 		return nil, err
 	}
+	if err := s.invalidatePrincipalCache(ctx, existing.APIKeyID); err != nil {
+		s.logger.Warn("failed to invalidate rotated api key cache", zap.Error(err), zap.String("apiKeyID", existing.APIKeyID))
+	}
 
 	return &models.APIKeyIssueResponse{
 		APIKeyResponse: toAPIKeyResponse(&newItem),
@@ -245,7 +255,29 @@ func (s *AuthService) ListWorkspaceKeys(ctx context.Context, workspaceID string,
 }
 
 func (s *AuthService) DeactivateAPIKey(ctx context.Context, apiKeyID string) error {
-	return s.apiKeyRepo.DeactivateAPIKey(ctx, apiKeyID)
+	if err := s.apiKeyRepo.DeactivateAPIKey(ctx, apiKeyID); err != nil {
+		return err
+	}
+	if err := s.invalidatePrincipalCache(ctx, apiKeyID); err != nil {
+		s.logger.Warn("failed to invalidate deactivated api key cache", zap.Error(err), zap.String("apiKeyID", apiKeyID))
+	}
+	return nil
+}
+
+func (s *AuthService) linkPrincipalCacheKey(ctx context.Context, apiKeyID, cacheKey string, ttl time.Duration) error {
+	indexCache, ok := s.cache.(apiKeyPrincipalIndexCache)
+	if !ok {
+		return nil
+	}
+	return indexCache.LinkPrincipalCacheKey(ctx, apiKeyID, cacheKey, ttl)
+}
+
+func (s *AuthService) invalidatePrincipalCache(ctx context.Context, apiKeyID string) error {
+	indexCache, ok := s.cache.(apiKeyPrincipalIndexCache)
+	if !ok {
+		return nil
+	}
+	return indexCache.InvalidatePrincipalsByAPIKeyID(ctx, apiKeyID)
 }
 
 func toAPIKeyResponse(item *models.APIKey) models.APIKeyResponse {

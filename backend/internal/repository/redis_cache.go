@@ -19,6 +19,7 @@ const (
 	rateLimitPrefix     = "ratelimit:"
 	apiKeyHashKey       = "auth:api_keys"
 	authPrincipalPrefix = "authv2:"
+	authPrincipalIndex  = "authv2:index:"
 	oneTimeAccessPrefix = "onetime:"
 	clickBufferPrefix   = "clickbuf:"
 	defaultURLCacheTTL  = time.Hour
@@ -180,6 +181,54 @@ func (r *RedisCacheRepository) SetCachedPrincipal(ctx context.Context, cacheKey 
 func (r *RedisCacheRepository) InvalidatePrincipal(ctx context.Context, cacheKey string) error {
 	if err := r.client.Del(ctx, authPrincipalPrefix+cacheKey).Err(); err != nil {
 		return fmt.Errorf("delete auth principal cache: %w", err)
+	}
+	return nil
+}
+
+func (r *RedisCacheRepository) LinkPrincipalCacheKey(ctx context.Context, apiKeyID, cacheKey string, ttl time.Duration) error {
+	apiKeyID = strings.TrimSpace(apiKeyID)
+	cacheKey = strings.TrimSpace(cacheKey)
+	if apiKeyID == "" || cacheKey == "" {
+		return nil
+	}
+	if ttl <= 0 {
+		ttl = r.apiKeyTTL
+	}
+
+	indexKey := authPrincipalIndex + apiKeyID
+	pipe := r.client.TxPipeline()
+	pipe.SAdd(ctx, indexKey, cacheKey)
+	pipe.Expire(ctx, indexKey, ttl)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return fmt.Errorf("link principal cache key: %w", err)
+	}
+	return nil
+}
+
+func (r *RedisCacheRepository) InvalidatePrincipalsByAPIKeyID(ctx context.Context, apiKeyID string) error {
+	apiKeyID = strings.TrimSpace(apiKeyID)
+	if apiKeyID == "" {
+		return nil
+	}
+
+	indexKey := authPrincipalIndex + apiKeyID
+	cacheKeys, err := r.client.SMembers(ctx, indexKey).Result()
+	if err != nil && err != redis.Nil {
+		return fmt.Errorf("list principal cache index: %w", err)
+	}
+
+	redisKeys := make([]string, 0, len(cacheKeys)+1)
+	for _, cacheKey := range cacheKeys {
+		cacheKey = strings.TrimSpace(cacheKey)
+		if cacheKey == "" {
+			continue
+		}
+		redisKeys = append(redisKeys, authPrincipalPrefix+cacheKey)
+	}
+	redisKeys = append(redisKeys, indexKey)
+
+	if err := r.client.Del(ctx, redisKeys...).Err(); err != nil {
+		return fmt.Errorf("delete principal cache index: %w", err)
 	}
 	return nil
 }
