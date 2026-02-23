@@ -3,12 +3,14 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
+	kinesistypes "github.com/aws/aws-sdk-go-v2/service/kinesis/types"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -195,6 +197,7 @@ type KinesisClickIngestion struct {
 	client     *kinesis.Client
 	streamName string
 	logger     *zap.Logger
+	startOnce  sync.Once
 }
 
 func NewKinesisClickIngestion(client *kinesis.Client, streamName string, logger *zap.Logger) *KinesisClickIngestion {
@@ -202,7 +205,12 @@ func NewKinesisClickIngestion(client *kinesis.Client, streamName string, logger 
 }
 
 func (k *KinesisClickIngestion) Start(ctx context.Context, handler func(context.Context, ClickEventPayload) error) {
-	// Consumers are typically handled by a separate service (KCL/Lambda).
+	if k.client == nil || k.streamName == "" {
+		return
+	}
+	k.startOnce.Do(func() {
+		go k.poll(ctx, handler)
+	})
 }
 
 func (k *KinesisClickIngestion) Publish(ctx context.Context, payload ClickEventPayload) error {
@@ -227,4 +235,160 @@ func (k *KinesisClickIngestion) Publish(ctx context.Context, payload ClickEventP
 		return fmt.Errorf("put kinesis record: %w", err)
 	}
 	return nil
+}
+
+func (k *KinesisClickIngestion) poll(ctx context.Context, handler func(context.Context, ClickEventPayload) error) {
+	refreshTicker := time.NewTicker(time.Minute)
+	pollTicker := time.NewTicker(2 * time.Second)
+	defer refreshTicker.Stop()
+	defer pollTicker.Stop()
+
+	iterators := map[string]*string{}
+	if refreshed, err := k.refreshShardIterators(ctx, iterators); err != nil {
+		k.logger.Warn("initial kinesis shard refresh failed", zap.Error(err), zap.String("stream", k.streamName))
+	} else {
+		iterators = refreshed
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-refreshTicker.C:
+			refreshed, err := k.refreshShardIterators(ctx, iterators)
+			if err != nil {
+				k.logger.Warn("kinesis shard refresh failed", zap.Error(err), zap.String("stream", k.streamName))
+			} else {
+				iterators = refreshed
+			}
+		case <-pollTicker.C:
+			if len(iterators) == 0 {
+				refreshed, err := k.refreshShardIterators(ctx, iterators)
+				if err != nil {
+					k.logger.Warn("kinesis shard refresh failed", zap.Error(err), zap.String("stream", k.streamName))
+					continue
+				}
+				iterators = refreshed
+				if len(iterators) == 0 {
+					continue
+				}
+			}
+
+			for shardID, shardIterator := range iterators {
+				if shardIterator == nil || strings.TrimSpace(*shardIterator) == "" {
+					next, err := k.getShardIterator(ctx, shardID)
+					if err != nil {
+						k.logger.Warn("get kinesis shard iterator failed", zap.Error(err), zap.String("shardId", shardID))
+						continue
+					}
+					iterators[shardID] = next
+					shardIterator = next
+					if shardIterator == nil || strings.TrimSpace(*shardIterator) == "" {
+						continue
+					}
+				}
+
+				limit := int32(500)
+				output, err := k.client.GetRecords(ctx, &kinesis.GetRecordsInput{
+					ShardIterator: shardIterator,
+					Limit:         &limit,
+				})
+				if err != nil {
+					var expiredErr *kinesistypes.ExpiredIteratorException
+					if !isContextError(err) && !errors.As(err, &expiredErr) {
+						k.logger.Warn("kinesis get records failed", zap.Error(err), zap.String("shardId", shardID))
+					}
+					iterators[shardID] = nil
+					continue
+				}
+
+				iterators[shardID] = output.NextShardIterator
+				for _, record := range output.Records {
+					if len(record.Data) == 0 {
+						continue
+					}
+					var payload ClickEventPayload
+					if err := json.Unmarshal(record.Data, &payload); err != nil {
+						k.logger.Warn("invalid kinesis click payload", zap.Error(err))
+						continue
+					}
+					if err := handler(ctx, payload); err != nil {
+						k.logger.Warn("kinesis click handler failed", zap.Error(err), zap.String("eventId", payload.EventID))
+					}
+				}
+			}
+		}
+	}
+}
+
+func (k *KinesisClickIngestion) refreshShardIterators(ctx context.Context, existing map[string]*string) (map[string]*string, error) {
+	shardIDs, err := k.listShards(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	refreshed := make(map[string]*string, len(shardIDs))
+	for _, shardID := range shardIDs {
+		if existing != nil {
+			if iterator, ok := existing[shardID]; ok {
+				refreshed[shardID] = iterator
+				continue
+			}
+		}
+		iterator, err := k.getShardIterator(ctx, shardID)
+		if err != nil {
+			k.logger.Warn("unable to create shard iterator", zap.Error(err), zap.String("shardId", shardID))
+			continue
+		}
+		refreshed[shardID] = iterator
+	}
+
+	return refreshed, nil
+}
+
+func (k *KinesisClickIngestion) listShards(ctx context.Context) ([]string, error) {
+	shardIDs := []string{}
+	var nextToken *string
+
+	for {
+		input := &kinesis.ListShardsInput{}
+		if nextToken == nil {
+			input.StreamName = &k.streamName
+		} else {
+			input.NextToken = nextToken
+		}
+		output, err := k.client.ListShards(ctx, input)
+		if err != nil {
+			return nil, fmt.Errorf("list shards: %w", err)
+		}
+
+		for _, shard := range output.Shards {
+			if shard.ShardId == nil || strings.TrimSpace(*shard.ShardId) == "" {
+				continue
+			}
+			shardIDs = append(shardIDs, *shard.ShardId)
+		}
+
+		if output.NextToken == nil || strings.TrimSpace(*output.NextToken) == "" {
+			break
+		}
+		nextToken = output.NextToken
+	}
+	return shardIDs, nil
+}
+
+func (k *KinesisClickIngestion) getShardIterator(ctx context.Context, shardID string) (*string, error) {
+	output, err := k.client.GetShardIterator(ctx, &kinesis.GetShardIteratorInput{
+		StreamName:        &k.streamName,
+		ShardId:           &shardID,
+		ShardIteratorType: kinesistypes.ShardIteratorTypeLatest,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get shard iterator: %w", err)
+	}
+	return output.ShardIterator, nil
+}
+
+func isContextError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }

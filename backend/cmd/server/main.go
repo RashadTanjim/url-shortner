@@ -27,7 +27,9 @@ import (
 	"github.com/rashad-admin/url-shortner/backend/internal/models"
 	"github.com/rashad-admin/url-shortner/backend/internal/repository"
 	"github.com/rashad-admin/url-shortner/backend/internal/service"
+	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/contrib/instrumentation/github.com/aws/aws-sdk-go-v2/otelaws"
 	"go.uber.org/zap"
 )
 
@@ -75,6 +77,11 @@ func main() {
 			logger.Warn("failed to close redis client", zap.Error(err))
 		}
 	}()
+	if cfg.Tracing.Enabled {
+		if err := redisotel.InstrumentTracing(redisClient); err != nil {
+			logger.Warn("failed to instrument redis tracing", zap.Error(err))
+		}
+	}
 	cacheRepo := repository.NewRedisCacheRepository(redisClient, logger)
 
 	legacyAPIKeys := map[string]string{}
@@ -274,13 +281,23 @@ func startClickFlusher(ctx context.Context, analytics *service.AnalyticsService,
 
 func newAWSConfig(ctx context.Context, cfg *config.Config) (aws.Config, error) {
 	options := []func(*awsconfig.LoadOptions) error{awsconfig.WithRegion(cfg.DynamoDB.Region)}
-	return awsconfig.LoadDefaultConfig(ctx, options...)
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, options...)
+	if err != nil {
+		return aws.Config{}, err
+	}
+	if cfg.Tracing.Enabled {
+		otelaws.AppendMiddlewares(&awsCfg.APIOptions)
+	}
+	return awsCfg, nil
 }
 
 func newDynamoClient(ctx context.Context, cfg *config.Config) (*dynamodb.Client, error) {
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(cfg.DynamoDB.Region))
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Tracing.Enabled {
+		otelaws.AppendMiddlewares(&awsCfg.APIOptions)
 	}
 	if cfg.DynamoDB.Endpoint != "" {
 		return dynamodb.NewFromConfig(awsCfg, func(o *dynamodb.Options) {
