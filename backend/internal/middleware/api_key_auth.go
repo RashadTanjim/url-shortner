@@ -11,7 +11,8 @@ import (
 )
 
 const (
-	CtxUserID      = "auth_user_id"
+	CtxUserID = "auth_user_id"
+	// #nosec G101 -- request-context key name, not credential material.
 	CtxAPIKey      = "auth_api_key"
 	CtxPrincipal   = "auth_principal"
 	CtxOrgID       = "auth_org_id"

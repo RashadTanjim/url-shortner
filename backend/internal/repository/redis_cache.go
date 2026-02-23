@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	urlCachePrefix      = "url:"
-	rateLimitPrefix     = "ratelimit:"
+	urlCachePrefix  = "url:"
+	rateLimitPrefix = "ratelimit:"
+	// #nosec G101 -- Redis namespace key, not a credential.
 	apiKeyHashKey       = "auth:api_keys"
 	authPrincipalPrefix = "authv2:"
 	authPrincipalIndex  = "authv2:index:"

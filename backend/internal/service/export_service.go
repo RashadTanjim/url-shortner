@@ -299,12 +299,16 @@ func (s *ExportService) resolveScheduleSeconds(job *models.AnalyticsExportJob) i
 }
 
 func (s *ExportService) notifyWebhook(ctx context.Context, job *models.AnalyticsExportJob) error {
-	url := s.defaultWebhook
+	webhookURL := s.defaultWebhook
 	if job.WebhookURL != nil && strings.TrimSpace(*job.WebhookURL) != "" {
-		url = strings.TrimSpace(*job.WebhookURL)
+		webhookURL = strings.TrimSpace(*job.WebhookURL)
 	}
-	if url == "" {
+	if webhookURL == "" {
 		return nil
+	}
+	validatedWebhookURL, err := sanitizeOutboundURL(webhookURL, false)
+	if err != nil {
+		return fmt.Errorf("invalid webhook url: %w", err)
 	}
 
 	payload := map[string]interface{}{
@@ -321,12 +325,13 @@ func (s *ExportService) notifyWebhook(ctx context.Context, job *models.Analytics
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, validatedWebhookURL, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
+	// #nosec G704 -- webhook URL is sanitized with sanitizeOutboundURL before request creation.
 	resp, err := s.webhookClient.Do(req)
 	if err != nil {
 		return err

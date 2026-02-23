@@ -28,8 +28,18 @@ func NewGeoIPService(baseURL string, timeout time.Duration, logger *zap.Logger) 
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
+	normalizedBaseURL := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if normalizedBaseURL != "" {
+		validated, err := sanitizeOutboundURL(normalizedBaseURL, true)
+		if err != nil {
+			logger.Warn("geoip base url rejected for outbound safety", zap.Error(err), zap.String("baseURL", normalizedBaseURL))
+			normalizedBaseURL = ""
+		} else {
+			normalizedBaseURL = strings.TrimRight(validated, "/")
+		}
+	}
 	return &GeoIPService{
-		baseURL: strings.TrimRight(baseURL, "/"),
+		baseURL: normalizedBaseURL,
 		httpClient: &http.Client{
 			Timeout: timeout,
 		},
@@ -38,7 +48,7 @@ func NewGeoIPService(baseURL string, timeout time.Duration, logger *zap.Logger) 
 }
 
 func (s *GeoIPService) LookupCountry(ctx context.Context, ip string) string {
-	if ip == "" || isPrivateOrLoopbackIP(ip) {
+	if s.baseURL == "" || ip == "" || isPrivateOrLoopbackIP(ip) {
 		return "Unknown"
 	}
 
@@ -48,6 +58,7 @@ func (s *GeoIPService) LookupCountry(ctx context.Context, ip string) string {
 		return "Unknown"
 	}
 
+	// #nosec G704 -- outbound target URL is sanitized in constructor via sanitizeOutboundURL.
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
 		s.logger.Debug("geoip request failed", zap.Error(err))

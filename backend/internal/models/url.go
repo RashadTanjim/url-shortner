@@ -29,8 +29,9 @@ type ShortenURLRequest struct {
 	TTLSeconds   int64   `json:"ttlSeconds,omitempty"`
 	ExpiresAt    *int64  `json:"expiresAt,omitempty"`
 	RedirectType int     `json:"redirectType,omitempty"`
-	Password     *string `json:"password,omitempty"`
-	OneTime      bool    `json:"oneTime,omitempty"`
+	// #nosec G117 -- expected API input field for optional link password.
+	Password *string `json:"password,omitempty"`
+	OneTime  bool    `json:"oneTime,omitempty"`
 }
 
 type ShortenURLResponse struct {
@@ -67,5 +68,6 @@ type UpdateURLRequest struct {
 }
 
 type LinkPasswordValidationRequest struct {
+	// #nosec G117 -- expected API input field for password verification flow.
 	Password string `json:"password" binding:"required"`
 }

@@ -26,11 +26,14 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Install GolangCI-Lint
+        run: |
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8
+
       - name: GolangCI-Lint
-        uses: golangci/golangci-lint-action@v6
-        with:
-          working-directory: backend
-          version: v1.64.6
+        working-directory: backend
+        run: golangci-lint run ./...
 
       - name: Frontend Lint (warnings fail)
         working-directory: frontend
@@ -183,10 +186,14 @@ jobs:
         with:
           go-version-file: backend/go.mod
 
+      - name: Install Gosec
+        run: |
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.23.0
+
       - name: Run Gosec
-        uses: securego/gosec@master
-        with:
-          args: ./backend/...
+        working-directory: backend
+        run: gosec ./...
 
       - name: Run Trivy Filesystem Scan
         uses: aquasecurity/trivy-action@0.32.0

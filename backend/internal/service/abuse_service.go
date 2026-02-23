@@ -61,8 +61,17 @@ func NewGoogleSafeBrowsingChecker(endpoint, apiKey string, timeout time.Duration
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
+	normalizedEndpoint := strings.TrimSpace(endpoint)
+	if normalizedEndpoint != "" {
+		validated, err := sanitizeOutboundURL(normalizedEndpoint, false)
+		if err != nil {
+			normalizedEndpoint = ""
+		} else {
+			normalizedEndpoint = validated
+		}
+	}
 	return &GoogleSafeBrowsingChecker{
-		endpoint:   strings.TrimSpace(endpoint),
+		endpoint:   normalizedEndpoint,
 		apiKey:     strings.TrimSpace(apiKey),
 		httpClient: &http.Client{Timeout: timeout},
 	}
@@ -95,6 +104,7 @@ func (s *GoogleSafeBrowsingChecker) IsUnsafe(ctx context.Context, candidateURL s
 	}
 	req.Header.Set("Content-Type", "application/json")
 
+	// #nosec G704 -- safe browsing endpoint is sanitized in constructor via sanitizeOutboundURL.
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
 		return false, fmt.Errorf("safe browsing request: %w", err)

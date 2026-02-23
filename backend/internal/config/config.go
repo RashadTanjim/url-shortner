@@ -58,7 +58,8 @@ type DynamoDBConfig struct {
 }
 
 type RedisConfig struct {
-	Addr     string
+	Addr string
+	// #nosec G117 -- configuration field name for Redis auth secret.
 	Password string
 	DB       int
 }
