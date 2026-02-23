@@ -41,8 +41,10 @@ export const useURLStore = defineStore('urls', {
         this.loading = false;
       }
     },
-    async fetchURLs() {
-      this.loading = true;
+    async fetchURLs(silent = false) {
+      if (!silent) {
+        this.loading = true;
+      }
       this.error = null;
       try {
         const { data } = await apiClient.get<URLListResponse>('/urls?limit=100');
@@ -50,7 +52,9 @@ export const useURLStore = defineStore('urls', {
       } catch (error: any) {
         this.error = error?.response?.data?.error || 'Failed to fetch URLs';
       } finally {
-        this.loading = false;
+        if (!silent) {
+          this.loading = false;
+        }
       }
     },
     async updateURL(shortCode: string, payload: UpdateURLRequest) {
