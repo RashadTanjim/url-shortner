@@ -14,4 +14,7 @@ var (
 	ErrAPIKeyExpired       = errors.New("api key expired")
 	ErrAPIKeyInactive      = errors.New("api key inactive")
 	ErrUnsafeURL           = errors.New("destination url blocked by safety policy")
+	ErrInvalidSession      = errors.New("invalid session")
+	ErrGoogleAuthDisabled  = errors.New("google auth disabled")
+	ErrInvalidGoogleToken  = errors.New("invalid google token")
 )

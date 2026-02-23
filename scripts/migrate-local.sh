@@ -7,6 +7,7 @@ REGION="${DYNAMODB_REGION:-us-east-1}"
 URLS_TABLE="${DYNAMODB_URLS_TABLE:-urls}"
 CLICKS_TABLE="${DYNAMODB_CLICK_EVENTS_TABLE:-click_events}"
 API_KEYS_TABLE="${DYNAMODB_API_KEYS_TABLE:-api_keys}"
+USERS_TABLE="${DYNAMODB_USERS_TABLE:-users}"
 CUSTOM_DOMAINS_TABLE="${DYNAMODB_CUSTOM_DOMAINS_TABLE:-custom_domains}"
 BLOCKED_DOMAINS_TABLE="${DYNAMODB_BLOCKED_DOMAINS_TABLE:-blocked_domains}"
 ANALYTICS_EXPORTS_TABLE="${DYNAMODB_ANALYTICS_EXPORTS_TABLE:-analytics_exports}"
@@ -17,6 +18,7 @@ USER_INDEX="${DYNAMODB_USER_INDEX_NAME:-userId-index}"
 LOOKUP_INDEX="${DYNAMODB_URL_LOOKUP_INDEX_NAME:-lookupKey-index}"
 DATE_INDEX="${DYNAMODB_DATE_INDEX_NAME:-shortCode-date-index}"
 API_KEY_WORKSPACE_INDEX="${DYNAMODB_API_KEY_WORKSPACE_INDEX:-workspaceId-index}"
+USER_PROVIDER_SUB_INDEX="${DYNAMODB_USER_PROVIDER_SUB_INDEX:-providerSubject-index}"
 DOMAIN_WORKSPACE_INDEX="${DYNAMODB_DOMAIN_WORKSPACE_INDEX:-workspaceId-index}"
 EXPORT_WORKSPACE_INDEX="${DYNAMODB_EXPORT_WORKSPACE_INDEX:-workspaceId-index}"
 
@@ -113,6 +115,30 @@ create_api_keys_table() {
     --region "$REGION"
 
   echo "Created table $API_KEYS_TABLE"
+}
+
+create_users_table() {
+  if table_exists "$USERS_TABLE"; then
+    echo "Table $USERS_TABLE already exists"
+    return
+  fi
+
+  aws dynamodb create-table \
+    --table-name "$USERS_TABLE" \
+    --attribute-definitions \
+      AttributeName=userId,AttributeType=S \
+      AttributeName=providerSubject,AttributeType=S \
+    --key-schema AttributeName=userId,KeyType=HASH \
+    --global-secondary-indexes "[{
+      \"IndexName\": \"$USER_PROVIDER_SUB_INDEX\",
+      \"KeySchema\": [{\"AttributeName\":\"providerSubject\",\"KeyType\":\"HASH\"}],
+      \"Projection\": {\"ProjectionType\":\"ALL\"}
+    }]" \
+    --billing-mode PAY_PER_REQUEST \
+    --endpoint-url "$ENDPOINT" \
+    --region "$REGION"
+
+  echo "Created table $USERS_TABLE"
 }
 
 create_custom_domains_table() {
@@ -217,6 +243,7 @@ create_workspace_members_table() {
 create_urls_table
 create_clicks_table
 create_api_keys_table
+create_users_table
 create_custom_domains_table
 create_blocked_domains_table
 create_analytics_exports_table

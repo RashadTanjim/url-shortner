@@ -22,6 +22,14 @@ output "api_keys_table_arn" {
   value = aws_dynamodb_table.api_keys.arn
 }
 
+output "users_table_name" {
+  value = aws_dynamodb_table.users.name
+}
+
+output "users_table_arn" {
+  value = aws_dynamodb_table.users.arn
+}
+
 output "custom_domains_table_name" {
   value = aws_dynamodb_table.custom_domains.name
 }
@@ -67,6 +75,7 @@ output "all_table_arns" {
     aws_dynamodb_table.urls.arn,
     aws_dynamodb_table.click_events.arn,
     aws_dynamodb_table.api_keys.arn,
+    aws_dynamodb_table.users.arn,
     aws_dynamodb_table.custom_domains.arn,
     aws_dynamodb_table.blocked_domains.arn,
     aws_dynamodb_table.analytics_exports.arn,

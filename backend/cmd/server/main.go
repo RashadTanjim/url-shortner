@@ -105,12 +105,27 @@ func main() {
 	)
 	clickRepo := repository.NewDynamoClickEventRepository(ddbClient, cfg.DynamoDB.ClickEventsTable, cfg.DynamoDB.DateIndexName, logger, metrics)
 	apiKeyRepo := repository.NewDynamoAPIKeyRepository(ddbClient, cfg.DynamoDB.APIKeysTable, cfg.DynamoDB.APIKeyWorkspaceIndex, logger, metrics)
+	userRepo := repository.NewDynamoUserRepository(ddbClient, cfg.DynamoDB.UsersTable, cfg.DynamoDB.UserProviderSubIndex, metrics)
 	domainRepo := repository.NewDynamoDomainRepository(ddbClient, cfg.DynamoDB.CustomDomainsTable, cfg.DynamoDB.DomainWorkspaceIndex, metrics)
 	blockedRepo := repository.NewDynamoBlockedDomainRepository(ddbClient, cfg.DynamoDB.BlockedDomainsTable, metrics)
 	exportRepo := repository.NewDynamoExportRepository(ddbClient, cfg.DynamoDB.AnalyticsExportsTable, cfg.DynamoDB.ExportWorkspaceIndex, metrics)
 
 	rbacService := service.NewRBACService()
 	authService := service.NewAuthService(apiKeyRepo, cacheRepo, legacyAPIKeys, cfg.Auth.APIKeyPepper, logger)
+	oauthService := service.NewOAuthService(
+		userRepo,
+		cacheRepo,
+		service.NewGoogleIDTokenVerifier(cfg.Auth.GoogleClientIDs),
+		service.OAuthConfig{
+			SessionTTL:          cfg.Auth.SessionTTL,
+			AllowedHostedDomain: cfg.Auth.GoogleAllowedHD,
+			DefaultOrgID:        cfg.Auth.DefaultOrgID,
+			DefaultWorkspaceID:  cfg.Auth.DefaultWorkspaceID,
+			DefaultRole:         models.NormalizeRole(cfg.Auth.DefaultRole),
+			DefaultScopes:       cfg.Auth.DefaultScopes,
+		},
+		logger,
+	)
 	domainService := service.NewDomainService(
 		domainRepo,
 		service.NewAWSCertificateAutomation(acm.NewFromConfig(awsCfg)),
@@ -141,6 +156,7 @@ func main() {
 
 	clickIngestion := newClickIngestion(cfg, awsCfg, logger)
 	urlHandler := handler.NewURLHandler(urlService, analyticsService, authService, domainService, abuseService, exportService, clickIngestion, logger, metrics)
+	authHandler := handler.NewAuthHandler(oauthService, logger)
 
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	defer workerCancel()
@@ -153,7 +169,7 @@ func main() {
 	exportService.Start(workerCtx)
 	go startClickFlusher(workerCtx, analyticsService, cfg.Analytics.CounterFlushInterval, logger)
 
-	apiKeyAuth := middleware.NewAPIKeyAuth(authService, logger)
+	apiKeyAuth := middleware.NewEnterpriseAuth(authService, oauthService, logger)
 
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -173,9 +189,17 @@ func main() {
 	r.GET("/openapi.yaml", handler.OpenAPISpec)
 	r.GET("/:shortCode", middleware.BotFilter(cfg.Security.BlockBots), urlHandler.Redirect)
 
+	v1Public := r.Group("/api/v1")
+	{
+		v1Public.POST("/auth/google", authHandler.GoogleSignIn)
+	}
+
 	v1 := r.Group("/api/v1")
 	v1.Use(apiKeyAuth.Handler())
 	{
+		v1.GET("/auth/me", authHandler.Me)
+		v1.POST("/auth/logout", authHandler.Logout)
+
 		v1.POST("/urls", middleware.RequireScopes(rbacService, "links:write"), urlHandler.Shorten)
 		v1.POST("/urls/bulk", middleware.RequireScopes(rbacService, "links:write"), urlHandler.BulkShorten)
 		v1.GET("/urls", middleware.RequireScopes(rbacService, "links:read"), urlHandler.ListByUser)

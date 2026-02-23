@@ -26,6 +26,18 @@ func (f *fakeAuthenticator) Authenticate(ctx context.Context, presented string) 
 	return f.principal, nil
 }
 
+type fakeSessionAuthenticator struct {
+	principal *models.Principal
+	err       error
+}
+
+func (f *fakeSessionAuthenticator) AuthenticateSession(ctx context.Context, presented string) (*models.Principal, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.principal, nil
+}
+
 func setupAPIKeyRouter(auth *APIKeyAuth) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -82,4 +94,37 @@ func TestAPIKeyAuthValid(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, resp.Code)
 	require.Contains(t, resp.Body.String(), "user-1")
+}
+
+func TestEnterpriseAuthValidSessionBearer(t *testing.T) {
+	auth := NewEnterpriseAuth(
+		&fakeAuthenticator{},
+		&fakeSessionAuthenticator{principal: &models.Principal{UserID: "user-sso", OrgID: "org-1", WorkspaceID: "ws-1", Role: models.RoleDeveloper}},
+		zap.NewNop(),
+	)
+	r := setupAPIKeyRouter(auth)
+
+	req := httptest.NewRequest(http.MethodGet, "/private", nil)
+	req.Header.Set("Authorization", "Bearer sess_token_abc")
+	resp := httptest.NewRecorder()
+	r.ServeHTTP(resp, req)
+
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Contains(t, resp.Body.String(), "user-sso")
+}
+
+func TestEnterpriseAuthInvalidSessionWithoutAPIKey(t *testing.T) {
+	auth := NewEnterpriseAuth(
+		&fakeAuthenticator{},
+		&fakeSessionAuthenticator{err: service.ErrInvalidSession},
+		zap.NewNop(),
+	)
+	r := setupAPIKeyRouter(auth)
+
+	req := httptest.NewRequest(http.MethodGet, "/private", nil)
+	req.Header.Set("Authorization", "Bearer sess_token_abc")
+	resp := httptest.NewRecorder()
+	r.ServeHTTP(resp, req)
+
+	require.Equal(t, http.StatusUnauthorized, resp.Code)
 }

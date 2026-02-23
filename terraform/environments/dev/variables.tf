@@ -83,6 +83,11 @@ variable "api_keys_table_name" {
   default = "api_keys"
 }
 
+variable "users_table_name" {
+  type    = string
+  default = "users"
+}
+
 variable "custom_domains_table_name" {
   type    = string
   default = "custom_domains"
@@ -119,6 +124,41 @@ variable "auth_allow_legacy_api_keys" {
 }
 
 variable "auth_api_key_pepper" {
+  type    = string
+  default = ""
+}
+
+variable "auth_google_client_ids" {
+  type    = string
+  default = ""
+}
+
+variable "auth_google_allowed_hd" {
+  type    = string
+  default = ""
+}
+
+variable "auth_session_ttl" {
+  type    = string
+  default = "12h"
+}
+
+variable "auth_default_org_id" {
+  type    = string
+  default = "org-default"
+}
+
+variable "auth_default_workspace_id" {
+  type    = string
+  default = "workspace-default"
+}
+
+variable "auth_default_role" {
+  type    = string
+  default = "developer"
+}
+
+variable "auth_default_scopes" {
   type    = string
   default = ""
 }

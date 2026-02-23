@@ -10,10 +10,11 @@ import {
   Title,
   Tooltip,
 } from 'chart.js';
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { Line, Pie } from 'vue-chartjs';
 import { useAnalyticsStore } from '@/stores/analytics';
+import { useAuthStore } from '@/stores/auth';
 import { useURLStore } from '@/stores/url';
 
 ChartJS.register(Title, Tooltip, Legend, LineElement, PointElement, CategoryScale, LinearScale, ArcElement);
@@ -21,10 +22,15 @@ ChartJS.register(Title, Tooltip, Legend, LineElement, PointElement, CategoryScal
 const route = useRoute();
 const urlStore = useURLStore();
 const analyticsStore = useAnalyticsStore();
+const authStore = useAuthStore();
 
 const selectedShortCode = ref('');
 const exportWebhookURL = ref('');
 const exportScheduleEvery = ref<number | null>(null);
+const liveMode = ref(true);
+const liveRefreshSeconds = ref(10);
+const lastUpdatedAt = ref<number | null>(null);
+let liveRefreshTimer: ReturnType<typeof setInterval> | null = null;
 const filters = reactive({
   granularity: 'hour' as 'minute' | 'hour' | 'day',
   from: Math.floor(Date.now() / 1000) - 24 * 3600,
@@ -78,6 +84,12 @@ const pieOptions = {
 };
 
 const selectedURL = computed(() => urlStore.items.find((item) => item.shortCode === selectedShortCode.value));
+const lastUpdatedLabel = computed(() => {
+  if (!lastUpdatedAt.value) {
+    return 'not loaded';
+  }
+  return new Date(lastUpdatedAt.value).toLocaleTimeString();
+});
 
 async function loadAnalytics() {
   if (!selectedShortCode.value) return;
@@ -86,6 +98,7 @@ async function loadAnalytics() {
     to: filters.to,
     granularity: filters.granularity,
   });
+  lastUpdatedAt.value = Date.now();
 }
 
 async function requestExport() {
@@ -99,6 +112,32 @@ async function requestExport() {
     exportWebhookURL.value,
     exportScheduleEvery.value || undefined,
   );
+}
+
+function stopLiveRefresh() {
+  if (liveRefreshTimer) {
+    clearInterval(liveRefreshTimer);
+    liveRefreshTimer = null;
+  }
+}
+
+function startLiveRefresh() {
+  stopLiveRefresh();
+  if (!liveMode.value || !authStore.isAuthenticated || !selectedShortCode.value) {
+    return;
+  }
+  const intervalMS = Math.max(2, liveRefreshSeconds.value) * 1000;
+  liveRefreshTimer = setInterval(async () => {
+    if (!selectedShortCode.value) {
+      return;
+    }
+    filters.to = Math.floor(Date.now() / 1000);
+    try {
+      await loadAnalytics();
+    } catch {
+      // Keep previous chart visible and retry on next tick.
+    }
+  }, intervalMS);
 }
 
 watch(
@@ -121,6 +160,18 @@ onMounted(async () => {
   }
 
   await Promise.all([loadAnalytics(), analyticsStore.fetchExports()]);
+  startLiveRefresh();
+});
+
+watch(
+  () => [liveMode.value, liveRefreshSeconds.value, selectedShortCode.value],
+  () => {
+    startLiveRefresh();
+  },
+);
+
+onBeforeUnmount(() => {
+  stopLiveRefresh();
 });
 </script>
 
@@ -193,6 +244,24 @@ onMounted(async () => {
         >
           Refresh
         </button>
+      </div>
+
+      <div class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+        <label class="inline-flex items-center gap-2 font-semibold">
+          <input
+            v-model="liveMode"
+            type="checkbox"
+          >
+          Live mode
+        </label>
+        <input
+          v-model.number="liveRefreshSeconds"
+          class="input max-w-28"
+          min="2"
+          type="number"
+        >
+        <span class="text-slate-600">seconds</span>
+        <span class="text-slate-500">Last updated: {{ lastUpdatedLabel }}</span>
       </div>
 
       <div class="mb-4 grid gap-3 lg:grid-cols-[1fr_16rem_auto]">

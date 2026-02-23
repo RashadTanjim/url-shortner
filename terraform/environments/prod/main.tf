@@ -56,6 +56,7 @@ module "dynamodb" {
   urls_table_name              = "${local.name_prefix}-${var.urls_table_name}"
   click_events_table_name      = "${local.name_prefix}-${var.click_events_table_name}"
   api_keys_table_name          = "${local.name_prefix}-${var.api_keys_table_name}"
+  users_table_name             = "${local.name_prefix}-${var.users_table_name}"
   custom_domains_table_name    = "${local.name_prefix}-${var.custom_domains_table_name}"
   blocked_domains_table_name   = "${local.name_prefix}-${var.blocked_domains_table_name}"
   analytics_exports_table_name = "${local.name_prefix}-${var.analytics_exports_table_name}"
@@ -65,6 +66,7 @@ module "dynamodb" {
   lookup_index_name            = "lookupKey-index"
   date_index_name              = "shortCode-date-index"
   api_key_workspace_index_name = "workspaceId-index"
+  user_provider_sub_index_name = "providerSubject-index"
   domain_workspace_index_name  = "workspaceId-index"
   export_workspace_index_name  = "workspaceId-index"
   min_capacity                 = 10
@@ -133,6 +135,7 @@ module "ecs" {
     DYNAMODB_URLS_TABLE                 = module.dynamodb.urls_table_name
     DYNAMODB_CLICK_EVENTS_TABLE         = module.dynamodb.click_events_table_name
     DYNAMODB_API_KEYS_TABLE             = module.dynamodb.api_keys_table_name
+    DYNAMODB_USERS_TABLE                = module.dynamodb.users_table_name
     DYNAMODB_CUSTOM_DOMAINS_TABLE       = module.dynamodb.custom_domains_table_name
     DYNAMODB_BLOCKED_DOMAINS_TABLE      = module.dynamodb.blocked_domains_table_name
     DYNAMODB_ANALYTICS_EXPORTS_TABLE    = module.dynamodb.analytics_exports_table_name
@@ -142,12 +145,20 @@ module "ecs" {
     DYNAMODB_URL_LOOKUP_INDEX_NAME      = "lookupKey-index"
     DYNAMODB_DATE_INDEX_NAME            = "shortCode-date-index"
     DYNAMODB_API_KEY_WORKSPACE_INDEX    = "workspaceId-index"
+    DYNAMODB_USER_PROVIDER_SUB_INDEX    = "providerSubject-index"
     DYNAMODB_DOMAIN_WORKSPACE_INDEX     = "workspaceId-index"
     DYNAMODB_EXPORT_WORKSPACE_INDEX     = "workspaceId-index"
     REDIS_ADDR                          = "${module.elasticache.primary_endpoint_address}:${module.elasticache.port}"
     AUTH_ALLOW_LEGACY_API_KEYS          = tostring(var.auth_allow_legacy_api_keys)
     AUTH_API_KEYS                       = var.auth_api_keys
     AUTH_API_KEY_PEPPER                 = var.auth_api_key_pepper
+    AUTH_GOOGLE_CLIENT_IDS              = var.auth_google_client_ids
+    AUTH_GOOGLE_ALLOWED_HD              = var.auth_google_allowed_hd
+    AUTH_SESSION_TTL                    = var.auth_session_ttl
+    AUTH_DEFAULT_ORG_ID                 = var.auth_default_org_id
+    AUTH_DEFAULT_WORKSPACE_ID           = var.auth_default_workspace_id
+    AUTH_DEFAULT_ROLE                   = var.auth_default_role
+    AUTH_DEFAULT_SCOPES                 = var.auth_default_scopes
     RATE_LIMIT_REQUESTS                 = tostring(var.rate_limit_requests)
     RATE_LIMIT_WINDOW                   = var.rate_limit_window
     SECURITY_MAX_RISK_SCORE             = tostring(var.max_risk_score)

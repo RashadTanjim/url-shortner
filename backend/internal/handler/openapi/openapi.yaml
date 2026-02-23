@@ -5,6 +5,34 @@ info:
 servers:
   - url: /api/v1
 paths:
+  /auth/google:
+    post:
+      summary: Sign in using Google ID token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken]
+              properties:
+                idToken:
+                  type: string
+      responses:
+        '200':
+          description: Authenticated
+  /auth/me:
+    get:
+      summary: Get current authenticated profile
+      responses:
+        '200':
+          description: OK
+  /auth/logout:
+    post:
+      summary: Invalidate browser session token
+      responses:
+        '200':
+          description: Logged out
   /urls:
     post:
       summary: Create short URL

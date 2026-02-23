@@ -121,6 +121,36 @@ resource "aws_dynamodb_table" "api_keys" {
   })
 }
 
+resource "aws_dynamodb_table" "users" {
+  name         = var.users_table_name
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "userId"
+
+  attribute {
+    name = "userId"
+    type = "S"
+  }
+
+  attribute {
+    name = "providerSubject"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = var.user_provider_sub_index_name
+    hash_key        = "providerSubject"
+    projection_type = "ALL"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  tags = merge(var.tags, {
+    Name = var.users_table_name
+  })
+}
+
 resource "aws_dynamodb_table" "custom_domains" {
   name         = var.custom_domains_table_name
   billing_mode = "PAY_PER_REQUEST"

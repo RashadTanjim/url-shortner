@@ -10,6 +10,10 @@ variable "api_keys_table_name" {
   type = string
 }
 
+variable "users_table_name" {
+  type = string
+}
+
 variable "custom_domains_table_name" {
   type = string
 }
@@ -48,6 +52,11 @@ variable "date_index_name" {
 variable "api_key_workspace_index_name" {
   type    = string
   default = "workspaceId-index"
+}
+
+variable "user_provider_sub_index_name" {
+  type    = string
+  default = "providerSubject-index"
 }
 
 variable "domain_workspace_index_name" {

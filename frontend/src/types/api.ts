@@ -136,3 +136,38 @@ export interface AnalyticsExportJob {
 export interface ExportListResponse {
   items: AnalyticsExportJob[];
 }
+
+export interface AuthUser {
+  userId: string;
+  email: string;
+  name: string;
+  pictureUrl?: string;
+  orgId: string;
+  workspaceId: string;
+  role: string;
+  scopes: string[];
+  lastLoginAt: number;
+  emailVerified: boolean;
+}
+
+export interface Principal {
+  apiKeyId: string;
+  userId: string;
+  orgId: string;
+  workspaceId: string;
+  role: string;
+  scopes: string[];
+}
+
+export interface GoogleSignInResponse {
+  accessToken: string;
+  tokenType: string;
+  expiresAt: number;
+  user: AuthUser;
+  principal: Principal;
+}
+
+export interface SessionProfileResponse {
+  user?: AuthUser;
+  principal: Principal;
+}

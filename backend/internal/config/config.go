@@ -44,6 +44,7 @@ type DynamoDBConfig struct {
 	URLsTable             string
 	ClickEventsTable      string
 	APIKeysTable          string
+	UsersTable            string
 	CustomDomainsTable    string
 	BlockedDomainsTable   string
 	AnalyticsExportsTable string
@@ -53,6 +54,7 @@ type DynamoDBConfig struct {
 	DateIndexName         string
 	URLLookupIndexName    string
 	APIKeyWorkspaceIndex  string
+	UserProviderSubIndex  string
 	DomainWorkspaceIndex  string
 	ExportWorkspaceIndex  string
 }
@@ -73,6 +75,13 @@ type AuthConfig struct {
 	LegacyAPIKeys      map[string]string
 	AllowLegacyAPIKeys bool
 	APIKeyPepper       string
+	GoogleClientIDs    []string
+	GoogleAllowedHD    []string
+	SessionTTL         time.Duration
+	DefaultOrgID       string
+	DefaultWorkspaceID string
+	DefaultRole        string
+	DefaultScopes      []string
 }
 
 type AnalyticsConfig struct {
@@ -140,6 +149,7 @@ func Load() (*Config, error) {
 	v.SetDefault("dynamodb.urls_table", "urls")
 	v.SetDefault("dynamodb.click_events_table", "click_events")
 	v.SetDefault("dynamodb.api_keys_table", "api_keys")
+	v.SetDefault("dynamodb.users_table", "users")
 	v.SetDefault("dynamodb.custom_domains_table", "custom_domains")
 	v.SetDefault("dynamodb.blocked_domains_table", "blocked_domains")
 	v.SetDefault("dynamodb.analytics_exports_table", "analytics_exports")
@@ -149,6 +159,7 @@ func Load() (*Config, error) {
 	v.SetDefault("dynamodb.date_index_name", "shortCode-date-index")
 	v.SetDefault("dynamodb.url_lookup_index_name", "lookupKey-index")
 	v.SetDefault("dynamodb.api_key_workspace_index", "workspaceId-index")
+	v.SetDefault("dynamodb.user_provider_sub_index", "providerSubject-index")
 	v.SetDefault("dynamodb.domain_workspace_index", "workspaceId-index")
 	v.SetDefault("dynamodb.export_workspace_index", "workspaceId-index")
 
@@ -162,6 +173,13 @@ func Load() (*Config, error) {
 	v.SetDefault("auth.api_keys", "")
 	v.SetDefault("auth.allow_legacy_api_keys", false)
 	v.SetDefault("auth.api_key_pepper", "")
+	v.SetDefault("auth.google_client_ids", "")
+	v.SetDefault("auth.google_allowed_hd", "")
+	v.SetDefault("auth.session_ttl", "12h")
+	v.SetDefault("auth.default_org_id", "org-default")
+	v.SetDefault("auth.default_workspace_id", "workspace-default")
+	v.SetDefault("auth.default_role", "developer")
+	v.SetDefault("auth.default_scopes", "")
 
 	v.SetDefault("analytics.geoip_api_base_url", "http://ip-api.com")
 	v.SetDefault("analytics.geoip_timeout", "3s")
@@ -212,6 +230,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse rate_limit.window: %w", err)
 	}
+	sessionTTL, err := time.ParseDuration(v.GetString("auth.session_ttl"))
+	if err != nil {
+		return nil, fmt.Errorf("parse auth.session_ttl: %w", err)
+	}
 	geoIPTimeout, err := time.ParseDuration(v.GetString("analytics.geoip_timeout"))
 	if err != nil {
 		return nil, fmt.Errorf("parse analytics.geoip_timeout: %w", err)
@@ -259,6 +281,7 @@ func Load() (*Config, error) {
 			URLsTable:             v.GetString("dynamodb.urls_table"),
 			ClickEventsTable:      v.GetString("dynamodb.click_events_table"),
 			APIKeysTable:          v.GetString("dynamodb.api_keys_table"),
+			UsersTable:            v.GetString("dynamodb.users_table"),
 			CustomDomainsTable:    v.GetString("dynamodb.custom_domains_table"),
 			BlockedDomainsTable:   v.GetString("dynamodb.blocked_domains_table"),
 			AnalyticsExportsTable: v.GetString("dynamodb.analytics_exports_table"),
@@ -268,6 +291,7 @@ func Load() (*Config, error) {
 			DateIndexName:         v.GetString("dynamodb.date_index_name"),
 			URLLookupIndexName:    v.GetString("dynamodb.url_lookup_index_name"),
 			APIKeyWorkspaceIndex:  v.GetString("dynamodb.api_key_workspace_index"),
+			UserProviderSubIndex:  v.GetString("dynamodb.user_provider_sub_index"),
 			DomainWorkspaceIndex:  v.GetString("dynamodb.domain_workspace_index"),
 			ExportWorkspaceIndex:  v.GetString("dynamodb.export_workspace_index"),
 		},
@@ -284,6 +308,13 @@ func Load() (*Config, error) {
 			LegacyAPIKeys:      parseLegacyAPIKeys(v.GetString("auth.api_keys")),
 			AllowLegacyAPIKeys: v.GetBool("auth.allow_legacy_api_keys"),
 			APIKeyPepper:       strings.TrimSpace(v.GetString("auth.api_key_pepper")),
+			GoogleClientIDs:    parseStringList(v.GetString("auth.google_client_ids")),
+			GoogleAllowedHD:    parseStringList(v.GetString("auth.google_allowed_hd")),
+			SessionTTL:         sessionTTL,
+			DefaultOrgID:       strings.TrimSpace(v.GetString("auth.default_org_id")),
+			DefaultWorkspaceID: strings.TrimSpace(v.GetString("auth.default_workspace_id")),
+			DefaultRole:        strings.TrimSpace(v.GetString("auth.default_role")),
+			DefaultScopes:      parseStringList(v.GetString("auth.default_scopes")),
 		},
 		Analytics: AnalyticsConfig{
 			GeoIPAPIBaseURL:      strings.TrimRight(v.GetString("analytics.geoip_api_base_url"), "/"),
@@ -362,5 +393,21 @@ func parseLegacyAPIKeys(raw string) map[string]string {
 		result[apiKey] = userID
 	}
 
+	return result
+}
+
+func parseStringList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	parts := strings.Split(raw, ",")
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		normalized := strings.TrimSpace(part)
+		if normalized == "" {
+			continue
+		}
+		result = append(result, normalized)
+	}
 	return result
 }
