@@ -12,6 +12,7 @@ import (
 // Metrics defines application-level observability metrics.
 type Metrics struct {
 	urlRedirectsTotal        *prometheus.CounterVec
+	redirectRequestsTotal    *prometheus.CounterVec
 	urlCreationTotal         prometheus.Counter
 	redirectLatency          prometheus.Histogram
 	cacheHitRatio            prometheus.Gauge
@@ -30,6 +31,10 @@ func New() *Metrics {
 			Name: "url_redirects_total",
 			Help: "Total number of successful redirects by short code.",
 		}, []string{"shortCode"}),
+		redirectRequestsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "redirect_requests_total",
+			Help: "Total number of redirect requests by outcome.",
+		}, []string{"outcome"}),
 		urlCreationTotal: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "url_creation_total",
 			Help: "Total number of created short URLs.",
@@ -60,6 +65,7 @@ func New() *Metrics {
 
 	prometheus.MustRegister(
 		m.urlRedirectsTotal,
+		m.redirectRequestsTotal,
 		m.urlCreationTotal,
 		m.redirectLatency,
 		m.cacheHitRatio,
@@ -81,7 +87,15 @@ func (m *Metrics) RecordURLCreated() {
 
 func (m *Metrics) RecordRedirect(shortCode string, latency time.Duration) {
 	m.urlRedirectsTotal.WithLabelValues(shortCode).Inc()
+	m.redirectRequestsTotal.WithLabelValues("success").Inc()
 	m.redirectLatency.Observe(latency.Seconds())
+}
+
+func (m *Metrics) RecordRedirectOutcome(outcome string) {
+	if outcome == "" {
+		outcome = "unknown"
+	}
+	m.redirectRequestsTotal.WithLabelValues(outcome).Inc()
 }
 
 func (m *Metrics) RecordCacheHit() {

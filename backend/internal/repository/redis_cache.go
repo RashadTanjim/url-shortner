@@ -15,9 +15,13 @@ import (
 )
 
 const (
-	urlCachePrefix      = "url:"
-	rateLimitPrefix     = "ratelimit:"
+	urlCachePrefix  = "url:"
+	rateLimitPrefix = "ratelimit:"
+	// #nosec G101 -- Redis namespace key, not a credential.
 	apiKeyHashKey       = "auth:api_keys"
+	authPrincipalPrefix = "authv2:"
+	authPrincipalIndex  = "authv2:index:"
+	oneTimeAccessPrefix = "onetime:"
 	clickBufferPrefix   = "clickbuf:"
 	defaultURLCacheTTL  = time.Hour
 	defaultAPIKeyTTL    = 24 * time.Hour
@@ -143,6 +147,105 @@ func (r *RedisCacheRepository) CacheAPIKey(ctx context.Context, apiKey, userID s
 		return fmt.Errorf("expire api key cache: %w", err)
 	}
 	return nil
+}
+
+func (r *RedisCacheRepository) GetCachedPrincipal(ctx context.Context, cacheKey string) (*models.Principal, error) {
+	payload, err := r.client.Get(ctx, authPrincipalPrefix+cacheKey).Result()
+	if err != nil {
+		if err == redis.Nil {
+			return nil, ErrCacheMiss
+		}
+		return nil, fmt.Errorf("get auth principal cache: %w", err)
+	}
+
+	var principal models.Principal
+	if err := json.Unmarshal([]byte(payload), &principal); err != nil {
+		return nil, fmt.Errorf("unmarshal auth principal cache: %w", err)
+	}
+	return &principal, nil
+}
+
+func (r *RedisCacheRepository) SetCachedPrincipal(ctx context.Context, cacheKey string, principal *models.Principal, ttl time.Duration) error {
+	if ttl <= 0 {
+		ttl = r.apiKeyTTL
+	}
+	payload, err := json.Marshal(principal)
+	if err != nil {
+		return fmt.Errorf("marshal auth principal cache: %w", err)
+	}
+	if err := r.client.Set(ctx, authPrincipalPrefix+cacheKey, payload, ttl).Err(); err != nil {
+		return fmt.Errorf("set auth principal cache: %w", err)
+	}
+	return nil
+}
+
+func (r *RedisCacheRepository) InvalidatePrincipal(ctx context.Context, cacheKey string) error {
+	if err := r.client.Del(ctx, authPrincipalPrefix+cacheKey).Err(); err != nil {
+		return fmt.Errorf("delete auth principal cache: %w", err)
+	}
+	return nil
+}
+
+func (r *RedisCacheRepository) LinkPrincipalCacheKey(ctx context.Context, apiKeyID, cacheKey string, ttl time.Duration) error {
+	apiKeyID = strings.TrimSpace(apiKeyID)
+	cacheKey = strings.TrimSpace(cacheKey)
+	if apiKeyID == "" || cacheKey == "" {
+		return nil
+	}
+	if ttl <= 0 {
+		ttl = r.apiKeyTTL
+	}
+
+	indexKey := authPrincipalIndex + apiKeyID
+	pipe := r.client.TxPipeline()
+	pipe.SAdd(ctx, indexKey, cacheKey)
+	pipe.Expire(ctx, indexKey, ttl)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return fmt.Errorf("link principal cache key: %w", err)
+	}
+	return nil
+}
+
+func (r *RedisCacheRepository) InvalidatePrincipalsByAPIKeyID(ctx context.Context, apiKeyID string) error {
+	apiKeyID = strings.TrimSpace(apiKeyID)
+	if apiKeyID == "" {
+		return nil
+	}
+
+	indexKey := authPrincipalIndex + apiKeyID
+	cacheKeys, err := r.client.SMembers(ctx, indexKey).Result()
+	if err != nil && err != redis.Nil {
+		return fmt.Errorf("list principal cache index: %w", err)
+	}
+
+	redisKeys := make([]string, 0, len(cacheKeys)+1)
+	for _, cacheKey := range cacheKeys {
+		cacheKey = strings.TrimSpace(cacheKey)
+		if cacheKey == "" {
+			continue
+		}
+		redisKeys = append(redisKeys, authPrincipalPrefix+cacheKey)
+	}
+	redisKeys = append(redisKeys, indexKey)
+
+	if err := r.client.Del(ctx, redisKeys...).Err(); err != nil {
+		return fmt.Errorf("delete principal cache index: %w", err)
+	}
+	return nil
+}
+
+func (r *RedisCacheRepository) AcquireOneTimeAccess(ctx context.Context, lookupKey string, ttl time.Duration) (bool, error) {
+	if ttl <= 0 {
+		ttl = 365 * 24 * time.Hour
+	}
+	result, err := r.client.SetArgs(ctx, oneTimeAccessPrefix+lookupKey, "1", redis.SetArgs{
+		TTL:  ttl,
+		Mode: "NX",
+	}).Result()
+	if err != nil {
+		return false, fmt.Errorf("set one-time access: %w", err)
+	}
+	return result == "OK", nil
 }
 
 func (r *RedisCacheRepository) IncrementClickBuffer(ctx context.Context, shortCode string) error {

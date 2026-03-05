@@ -1,0 +1,58 @@
+groups:
+  - name: url-shortener-slo
+    interval: 30s
+    rules:
+      - record: service:redirect_error_ratio:rate5m
+        expr: |
+          sum(rate(redirect_requests_total{outcome="error"}[5m]))
+          /
+          clamp_min(sum(rate(redirect_requests_total[5m])), 1)
+
+      - record: service:redirect_availability:rate5m
+        expr: 1 - service:redirect_error_ratio:rate5m
+
+      - record: service:redirect_latency:p95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(redirect_latency_histogram_bucket[5m])) by (le)
+          )
+
+      - alert: RedirectAvailabilityFastBurn
+        expr: service:redirect_error_ratio:rate5m > (0.001 * 14.4)
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+          service: url-shortener
+          slo: redirect-availability
+          route: pager
+        annotations:
+          summary: Redirect availability fast burn
+          description: Error budget for redirect availability is burning too fast (>14.4x).
+
+      - alert: RedirectAvailabilitySlowBurn
+        expr: service:redirect_error_ratio:rate5m > (0.001 * 6)
+        for: 30m
+        labels:
+          severity: warning
+          team: platform
+          service: url-shortener
+          slo: redirect-availability
+          route: slack
+        annotations:
+          summary: Redirect availability slow burn
+          description: Error budget for redirect availability is burning above steady-state target.
+
+      - alert: RedirectLatencySLOBreached
+        expr: service:redirect_latency:p95 > 0.25
+        for: 15m
+        labels:
+          severity: warning
+          team: platform
+          service: url-shortener
+          slo: redirect-latency
+          route: slack
+        annotations:
+          summary: Redirect latency SLO breach
+          description: Redirect latency p95 is above 250ms for at least 15 minutes.

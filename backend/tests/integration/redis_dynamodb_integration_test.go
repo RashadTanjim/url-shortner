@@ -47,17 +47,22 @@ func TestIntegrationCreateAndResolveURL(t *testing.T) {
 	defer redisClient.Close()
 
 	cacheRepo := repository.NewRedisCacheRepository(redisClient, zap.NewNop())
-	urlRepo := repository.NewDynamoURLRepository(client, "urls_integration", "userId-index", zap.NewNop(), nil)
-	urlSvc := service.NewURLService(urlRepo, "http://localhost:8080", zap.NewNop(), cacheRepo, nil)
+	urlRepo := repository.NewDynamoURLRepository(client, "urls_integration", "userId-index", "lookupKey-index", zap.NewNop(), nil)
+	urlSvc := service.NewURLService(urlRepo, "http://localhost:8080", "localhost:8080", zap.NewNop(), cacheRepo, cacheRepo, nil, nil, nil)
 
 	created, err := urlSvc.CreateShortURL(ctx, models.ShortenURLRequest{
 		OriginalURL: "https://integration.example.com/path",
 		CustomAlias: "intg-001",
-	}, "user-1")
+	}, &models.Principal{
+		UserID:      "user-1",
+		OrgID:       "org-1",
+		WorkspaceID: "ws-1",
+		Role:        models.RoleDeveloper,
+	})
 	require.NoError(t, err)
 	require.Equal(t, "intg-001", created.ShortCode)
 
-	resolved, err := urlSvc.ResolveShortURL(ctx, "intg-001")
+	resolved, err := urlSvc.ResolveShortURL(ctx, "intg-001", "localhost:8080", "")
 	require.NoError(t, err)
 	require.Equal(t, "https://integration.example.com/path", resolved.OriginalURL)
 }
@@ -143,9 +148,27 @@ func createURLsTable(t *testing.T, ctx context.Context, client *dynamodb.Client,
 		TableName: &tableName,
 		AttributeDefinitions: []types.AttributeDefinition{
 			{AttributeName: aws.String("shortCode"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("userId"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("lookupKey"), AttributeType: types.ScalarAttributeTypeS},
 		},
 		KeySchema: []types.KeySchemaElement{
 			{AttributeName: aws.String("shortCode"), KeyType: types.KeyTypeHash},
+		},
+		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{
+			{
+				IndexName: aws.String("userId-index"),
+				KeySchema: []types.KeySchemaElement{
+					{AttributeName: aws.String("userId"), KeyType: types.KeyTypeHash},
+				},
+				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+			},
+			{
+				IndexName: aws.String("lookupKey-index"),
+				KeySchema: []types.KeySchemaElement{
+					{AttributeName: aws.String("lookupKey"), KeyType: types.KeyTypeHash},
+				},
+				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+			},
 		},
 		BillingMode: types.BillingModePayPerRequest,
 	})

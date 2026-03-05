@@ -1,4 +1,4 @@
-# Enterprise URL Shortener
+# Production Grade URL Shortener
 
 Production-grade URL shortener platform with a Go API, Vue 3 frontend, Redis caching/rate limiting, DynamoDB persistence, Prometheus/Grafana observability, Terraform IaC, and GitHub Actions CI/CD.
 

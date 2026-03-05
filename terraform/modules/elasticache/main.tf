@@ -7,6 +7,20 @@ resource "aws_elasticache_subnet_group" "this" {
   })
 }
 
+resource "aws_elasticache_parameter_group" "this" {
+  name   = "${var.name_prefix}-redis-params"
+  family = "redis7"
+
+  parameter {
+    name  = "maxmemory-policy"
+    value = var.maxmemory_policy
+  }
+
+  tags = merge(var.tags, {
+    Name = "${var.name_prefix}-redis-params"
+  })
+}
+
 resource "aws_elasticache_replication_group" "this" {
   replication_group_id       = "${var.name_prefix}-redis"
   description                = "Redis replication group for URL shortener"
@@ -14,7 +28,7 @@ resource "aws_elasticache_replication_group" "this" {
   engine_version             = var.engine_version
   node_type                  = var.node_type
   port                       = var.port
-  parameter_group_name       = "default.redis7"
+  parameter_group_name       = aws_elasticache_parameter_group.this.name
   num_cache_clusters         = 1
   automatic_failover_enabled = false
   subnet_group_name          = aws_elasticache_subnet_group.this.name

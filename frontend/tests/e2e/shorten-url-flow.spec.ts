@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test';
 
 test('shorten URL flow renders response', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('url_shortener_api_key', 'demo-key');
+  });
+
   await page.route('**/api/v1/urls', async (route) => {
     await route.fulfill({
       status: 201,
@@ -11,6 +15,10 @@ test('shorten URL flow renders response', async ({ page }) => {
         originalUrl: 'https://example.com/very/long/path',
         createdAt: Math.floor(Date.now() / 1000),
         clickCount: 0,
+        isActive: true,
+        oneTime: false,
+        riskScore: 5,
+        requiresAuth: false,
       }),
     });
   });

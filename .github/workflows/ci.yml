@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, develop]
 
 jobs:
   lint:
@@ -26,20 +26,23 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: GolangCI-Lint
-        uses: golangci/golangci-lint-action@v6
-        with:
-          working-directory: backend
-          version: v1.64.6
+      - name: Install GolangCI-Lint
+        run: |
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8
 
-      - name: Frontend Lint
+      - name: GolangCI-Lint
+        working-directory: backend
+        run: golangci-lint run ./...
+
+      - name: Frontend Lint (warnings fail)
         working-directory: frontend
         run: |
           npm ci
-          npm run lint
+          npm run lint -- --max-warnings=0
 
   unit-tests:
-    name: Unit Tests
+    name: Unit Tests + Coverage Gates
     runs-on: ubuntu-latest
 
     steps:
@@ -54,8 +57,21 @@ jobs:
       - name: Run Go Unit Tests with Coverage
         working-directory: backend
         run: |
-          go test ./... -coverprofile=coverage.out -covermode=atomic
-          go tool cover -func=coverage.out | tail -n 1
+          set -euo pipefail
+          go test ./...
+          enforce_cov() {
+            PKG="$1"
+            MIN="$2"
+            OUT="$(echo "$PKG" | tr '/.' '__').out"
+            go test "$PKG" -coverprofile="$OUT" -covermode=atomic
+            TOTAL=$(go tool cover -func="$OUT" | awk '/^total:/ {print substr($3, 1, length($3)-1)}')
+            echo "$PKG coverage: ${TOTAL}% (min ${MIN}%)"
+            awk -v cov="$TOTAL" -v min="$MIN" 'BEGIN { if (cov < min) { exit 1 } }'
+            rm -f "$OUT"
+          }
+          enforce_cov ./internal/middleware 30
+          enforce_cov ./internal/service 10
+          enforce_cov ./internal/repository 8
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -64,11 +80,33 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Run Frontend Unit Tests
+      - name: Run Frontend Unit Tests with Coverage
         working-directory: frontend
         run: |
           npm ci
           npm run test -- --run --coverage
+
+      - name: Enforce Frontend Coverage >= 60
+        working-directory: frontend
+        run: |
+          node -e "const fs=require('fs');const p='coverage/coverage-summary.json';if(!fs.existsSync(p)){console.error('missing coverage summary');process.exit(1);}const s=JSON.parse(fs.readFileSync(p,'utf8')).total;const checks=['lines','statements','functions','branches'];for(const k of checks){const pct=s[k]?.pct ?? 0;console.log(k,pct);if(pct<60){console.error('coverage threshold failed for '+k);process.exit(1);}}"
+
+  contract-tests:
+    name: API Contract Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+
+      - name: Run OpenAPI Contract Tests
+        working-directory: backend
+        run: go test ./tests/contract/... -v
 
   integration-tests:
     name: Integration Tests (Redis + DynamoDB Local)
@@ -102,12 +140,38 @@ jobs:
 
       - name: Run Integration Tests
         working-directory: backend
+        run: go test -tags=integration ./tests/integration/... -v
+
+  flaky-tests:
+    name: Flaky Test Detection
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+
+      - name: Repeat Go Unit Tests
+        working-directory: backend
+        run: go test -count=2 ./...
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Repeat Frontend Unit Tests
+        working-directory: frontend
         run: |
-          if [ -n "$(go list ./tests/integration/... 2>/dev/null)" ]; then
-            go test -tags=integration ./tests/integration/... -v
-          else
-            echo "No integration tests found yet."
-          fi
+          npm ci
+          npm run test -- --run
+          npm run test -- --run
 
   security:
     name: Security Scan
@@ -122,10 +186,14 @@ jobs:
         with:
           go-version-file: backend/go.mod
 
+      - name: Install Gosec
+        run: |
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.23.0
+
       - name: Run Gosec
-        uses: securego/gosec@master
-        with:
-          args: ./backend/...
+        working-directory: backend
+        run: gosec ./...
 
       - name: Run Trivy Filesystem Scan
         uses: aquasecurity/trivy-action@0.32.0

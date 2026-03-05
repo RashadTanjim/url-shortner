@@ -25,6 +25,11 @@ variable "port" {
   default = 6379
 }
 
+variable "maxmemory_policy" {
+  type    = string
+  default = "allkeys-lru"
+}
+
 variable "tags" {
   type    = map(string)
   default = {}
